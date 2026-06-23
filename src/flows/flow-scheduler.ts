@@ -48,13 +48,6 @@ async function pollOnce<TJob>(args: FlowSchedulerArgs<TJob>): Promise<void> {
     const state = await loadState(buildJobDir(flow.id, jobId))
     const runnable = await flow.isRunnable(job, state)
     if (!runnable) {
-      events.emit({
-        type: "job.removed",
-        flowId: flow.id,
-        jobId,
-        at: Date.now(),
-        reason: "not-runnable",
-      })
       continue
     }
 
