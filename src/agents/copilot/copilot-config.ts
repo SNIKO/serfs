@@ -72,6 +72,7 @@ export function buildCopilotSessionOptions<T>(
   return {
     ...sessionOptions,
     model: config.model ?? sessionOptions.model,
+    reasoningEffort: config.effort ?? sessionOptions.reasoningEffort,
     onPermissionRequest: config.copilotOptions?.onPermissionRequest ?? approveOnce,
     workingDirectory: config.cwd ?? sessionOptions.workingDirectory,
     streaming: options.streaming ?? sessionOptions.streaming,

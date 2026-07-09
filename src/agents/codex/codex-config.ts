@@ -32,7 +32,7 @@ export function buildCodexThreadOptions(agentConfig: CodexAgentConfig): CodexThr
   return {
     sandboxMode: providerOptions.sandboxMode,
     skipGitRepoCheck: providerOptions.skipGitRepoCheck,
-    modelReasoningEffort: providerOptions.modelReasoningEffort,
+    modelReasoningEffort: agentConfig.effort ?? providerOptions.modelReasoningEffort,
     networkAccessEnabled: providerOptions.networkAccessEnabled,
     webSearchMode: providerOptions.webSearchMode,
     webSearchEnabled: providerOptions.webSearchEnabled,

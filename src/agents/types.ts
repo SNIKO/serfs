@@ -42,8 +42,11 @@ export type CodexProviderOptions = CodexOptions & CodexThreadOptions
 
 export type CopilotProviderOptions = CopilotClientOptions & Partial<CopilotSessionConfig>
 
+export type ReasoningEffort = "low" | "medium" | "high" | "xhigh"
+
 export interface BaseAgentConfig {
   model: string
+  effort?: ReasoningEffort
   cwd?: string
   env?: Record<string, string>
   mcpServers?: Record<string, McpServerConfig>
