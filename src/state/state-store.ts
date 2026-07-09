@@ -13,7 +13,23 @@ export async function loadState(jobDirPath: string): Promise<JobState | null> {
   }
 }
 
-export async function saveState(jobDirPath: string, state: JobState): Promise<void> {
+const writeQueues = new Map<string, Promise<void>>()
+
+export function saveState(jobDirPath: string, state: JobState): Promise<void> {
+  const previous = writeQueues.get(jobDirPath) ?? Promise.resolve()
+  const settled = previous.then(
+    () => writeStateFile(jobDirPath, state),
+    () => writeStateFile(jobDirPath, state),
+  )
+  const queued = settled.catch(() => undefined)
+  writeQueues.set(jobDirPath, queued)
+  queued.then(() => {
+    if (writeQueues.get(jobDirPath) === queued) writeQueues.delete(jobDirPath)
+  })
+  return settled
+}
+
+async function writeStateFile(jobDirPath: string, state: JobState): Promise<void> {
   await mkdir(jobDirPath, { recursive: true })
   const path = join(jobDirPath, "state.json")
   const tmp = `${path}.tmp`

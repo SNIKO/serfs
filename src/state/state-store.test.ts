@@ -51,3 +51,37 @@ test("saveState does not leave a .tmp file behind on success", async () => {
   }
   expect(exists).toBe(false)
 })
+
+test("concurrent saveState calls for the same directory all persist without error, ending on the last write", async () => {
+  const writes = Array.from({ length: 20 }, (_, i) => ({
+    ...sample,
+    startedAt: i,
+  }))
+
+  await Promise.all(writes.map((state) => saveState(dir, state)))
+
+  const loaded = await loadState(dir)
+  expect(loaded).toEqual(writes[writes.length - 1])
+})
+
+test("concurrent saveState calls for different directories run independently", async () => {
+  const dirA = join(dir, "a")
+  const dirB = join(dir, "b")
+
+  await Promise.all([
+    saveState(dirA, { ...sample, jobId: "A" }),
+    saveState(dirB, { ...sample, jobId: "B" }),
+  ])
+
+  expect(await loadState(dirA)).toEqual({ ...sample, jobId: "A" })
+  expect(await loadState(dirB)).toEqual({ ...sample, jobId: "B" })
+})
+
+test("a failed write does not block subsequent queued writes for the same directory", async () => {
+  const badDir = join(dir, "unwritable\0path")
+
+  await expect(saveState(badDir, sample)).rejects.toThrow()
+  await saveState(dir, sample)
+
+  expect(await loadState(dir)).toEqual(sample)
+})
