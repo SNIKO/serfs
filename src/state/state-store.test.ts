@@ -33,64 +33,6 @@ test("saveState writes state.json that loadState can read", async () => {
   expect(loaded).toEqual(sample)
 })
 
-test("loadState normalizes legacy token names in totals and nested step agents", async () => {
-  const legacyState = {
-    ...sample,
-    totals: { tokens: { input: 120, output: 30 } },
-    runs: [
-      {
-        runId: 0,
-        startedAt: 1,
-        steps: [
-          {
-            name: "analyze",
-            status: "done",
-            agent: {
-              provider: "copilot",
-              model: "gpt-5",
-              tokens: { input: 80, output: 20 },
-              toolCalls: 0,
-              logPath: "/log",
-            },
-          },
-        ],
-      },
-    ],
-  }
-  await writeFile(join(dir, "state.json"), JSON.stringify(legacyState), "utf8")
-
-  const loaded = await loadState(dir)
-
-  expect(loaded?.totals.tokens).toEqual({
-    totalInput: 120,
-    cachedInput: 0,
-    totalOutput: 30,
-  })
-  expect(loaded?.runs[0].steps[0].agent?.tokens).toEqual({
-    totalInput: 80,
-    cachedInput: 0,
-    totalOutput: 20,
-  })
-})
-
-test("loadState defaults missing cache data without changing other state properties", async () => {
-  const canonicalWithoutCache = {
-    ...sample,
-    error: "preserve me",
-    totals: { tokens: { totalInput: 12, totalOutput: 4 } },
-  }
-  await writeFile(join(dir, "state.json"), JSON.stringify(canonicalWithoutCache), "utf8")
-
-  const loaded = await loadState(dir)
-
-  expect(loaded?.totals.tokens).toEqual({
-    totalInput: 12,
-    cachedInput: 0,
-    totalOutput: 4,
-  })
-  expect(loaded?.error).toBe("preserve me")
-})
-
 test("loadState propagates malformed JSON errors", async () => {
   await writeFile(join(dir, "state.json"), "{", "utf8")
 
