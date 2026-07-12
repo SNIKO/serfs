@@ -6,7 +6,7 @@ export async function loadState(jobDirPath: string): Promise<JobState | null> {
   const path = join(jobDirPath, "state.json")
   try {
     const raw = await readFile(path, "utf8")
-    return JSON.parse(raw) as JobState
+    return normalizeState(JSON.parse(raw) as JobState)
   } catch (err) {
     if (isNotFound(err)) return null
     throw err
@@ -44,4 +44,34 @@ function isNotFound(err: unknown): boolean {
     "code" in err &&
     (err as { code: string }).code === "ENOENT"
   )
+}
+
+interface TokenState {
+  input?: number
+  output?: number
+  totalInput?: number
+  cachedInput?: number
+  totalOutput?: number
+}
+
+function normalizeState(state: JobState): JobState {
+  state.totals.tokens = normalizeTokens(state.totals.tokens)
+
+  for (const run of state.runs) {
+    for (const step of run.steps) {
+      if (step.agent) {
+        step.agent.tokens = normalizeTokens(step.agent.tokens)
+      }
+    }
+  }
+
+  return state
+}
+
+function normalizeTokens(tokens: TokenState): JobState["totals"]["tokens"] {
+  return {
+    totalInput: tokens.totalInput ?? tokens.input ?? 0,
+    cachedInput: tokens.cachedInput ?? 0,
+    totalOutput: tokens.totalOutput ?? tokens.output ?? 0,
+  }
 }

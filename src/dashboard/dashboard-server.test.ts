@@ -86,8 +86,26 @@ test("GET /api/flows/:id/jobs/:jobId returns the persisted job state", async () 
     flowId: "a",
     status: "done",
     startedAt: 1,
-    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
-    runs: [],
+    totals: { tokens: { totalInput: 120, cachedInput: 40, totalOutput: 30 } },
+    runs: [
+      {
+        runId: 0,
+        startedAt: 1,
+        steps: [
+          {
+            name: "analyze",
+            status: "done",
+            agent: {
+              provider: "copilot",
+              model: "gpt-5",
+              tokens: { totalInput: 80, cachedInput: 20, totalOutput: 15 },
+              toolCalls: 0,
+              logPath: "/log",
+            },
+          },
+        ],
+      },
+    ],
   })
 
   const dash = startDashboard({
@@ -101,9 +119,20 @@ test("GET /api/flows/:id/jobs/:jobId returns the persisted job state", async () 
   try {
     const res = await fetch(`http://127.0.0.1:${dash.port}/api/flows/a/jobs/J1`)
     expect(res.status).toBe(200)
-    const body = (await res.json()) as { jobId: string; status: string }
+    const body = (await res.json()) as {
+      jobId: string
+      status: string
+      totals: { tokens: { totalInput: number; cachedInput: number; totalOutput: number } }
+      runs: { steps: { agent?: { tokens: Record<string, number> } }[] }[]
+    }
     expect(body.jobId).toBe("J1")
     expect(body.status).toBe("done")
+    expect(body.totals.tokens).toEqual({ totalInput: 120, cachedInput: 40, totalOutput: 30 })
+    expect(body.runs[0].steps[0].agent?.tokens).toEqual({
+      totalInput: 80,
+      cachedInput: 20,
+      totalOutput: 15,
+    })
   } finally {
     await dash.stop()
   }
@@ -176,7 +205,7 @@ test("GET /api/flows/:id/jobs lists jobs filtered by status (default queued,runn
     flowId: "a",
     status: "running",
     startedAt: 1000,
-    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
+    totals: { tokens: { totalInput: 18, cachedInput: 6, totalOutput: 4 } },
     runs: [],
   })
   await saveState(jobDir("a", "J2", dir), {
@@ -200,10 +229,15 @@ test("GET /api/flows/:id/jobs lists jobs filtered by status (default queued,runn
   try {
     const res = await fetch(`http://127.0.0.1:${dash.port}/api/flows/a/jobs`)
     expect(res.status).toBe(200)
-    const body = (await res.json()) as { jobId: string; status: string }[]
+    const body = (await res.json()) as {
+      jobId: string
+      status: string
+      totals: { tokens: { totalInput: number; cachedInput: number; totalOutput: number } }
+    }[]
     expect(body.length).toBe(1)
     expect(body[0].jobId).toBe("J1")
     expect(body[0].status).toBe("running")
+    expect(body[0].totals.tokens).toEqual({ totalInput: 18, cachedInput: 6, totalOutput: 4 })
   } finally {
     await dash.stop()
   }
