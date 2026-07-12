@@ -6,6 +6,7 @@ import type {
   ErrorCode,
   FileToolCompletedDetails,
   McpToolCompletedDetails,
+  McpToolError,
   OtherToolCompletedDetails,
   RawEvent,
   ShellToolCompletedDetails,
@@ -416,9 +417,13 @@ function completeCopilotMcpTool(
   return {
     ...activeTool.details,
     result: data.result,
-    error: data.error,
+    error: data.error ? buildMcpToolError(data.error) : undefined,
     errorMessage: data.error?.message,
   }
+}
+
+function buildMcpToolError(error: NonNullable<CopilotToolCompleteData["error"]>): McpToolError {
+  return { message: error.message, code: error.code }
 }
 
 function completeCopilotShellTool(

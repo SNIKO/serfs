@@ -45,6 +45,7 @@ export type {
   RawEvent,
   ReasoningCompletedEvent,
   ReasoningDeltaEvent,
+  ReasoningEffort,
   RunHandle,
   RunOptions,
   ShellToolCompletedDetails,
