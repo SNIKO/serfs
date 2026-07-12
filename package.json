@@ -45,7 +45,7 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
-    "@github/copilot-sdk": "^0.1.32",
+    "@github/copilot-sdk": "^1.0.6",
     "@openai/codex": "^0.139.0",
     "@openai/codex-sdk": "^0.139.0",
     "biome": "^0.3.3",
