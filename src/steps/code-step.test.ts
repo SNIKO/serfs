@@ -24,7 +24,7 @@ function fixture(): JobState {
     flowId: "f",
     status: "running",
     startedAt: 0,
-    totals: { tokens: { input: 0, output: 0 } },
+    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
     runs: [{ runId: 0, startedAt: 0, steps: [] }],
   }
 }

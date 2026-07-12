@@ -35,7 +35,7 @@ function jobState(): JobState {
     flowId: "f",
     status: "running",
     startedAt: 0,
-    totals: { tokens: { input: 0, output: 0 } },
+    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
     runs: [{ runId: 0, startedAt: 0, steps: [] }],
   }
 }
@@ -77,7 +77,11 @@ test("uses agent config, writes NDJSON, emits agent.event, returns string output
     {
       type: "stats.updated",
       timestamp: 2,
-      data: { tokens: { input: 7, output: 3 }, toolCalls: 1, costUsd: 0.02 },
+      data: {
+        tokens: { totalInput: 7, cachedInput: 2, totalOutput: 3 },
+        toolCalls: 1,
+        costUsd: 0.02,
+      },
     },
   ]
   const factory = makeFakeAgentFactory({ events, output: "Done." })
@@ -105,9 +109,9 @@ test("uses agent config, writes NDJSON, emits agent.event, returns string output
 
   const step = state.runs[0].steps[0]
   expect(step.status).toBe("done")
-  expect(step.agent?.tokens).toEqual({ input: 7, output: 3 })
+  expect(step.agent?.tokens).toEqual({ totalInput: 7, cachedInput: 2, totalOutput: 3 })
   expect(step.agent?.toolCalls).toBe(1)
-  expect(state.totals.tokens).toEqual({ input: 7, output: 3 })
+  expect(state.totals.tokens).toEqual({ totalInput: 7, cachedInput: 2, totalOutput: 3 })
   expect(seenAgentEvents).toEqual(["agent.event", "agent.event"])
 
   const log = await readFile(step.agent?.logPath ?? "", "utf8")

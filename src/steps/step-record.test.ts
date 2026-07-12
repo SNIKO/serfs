@@ -8,7 +8,7 @@ function makeJobState(): JobState {
     flowId: "f",
     status: "running",
     startedAt: 0,
-    totals: { tokens: { input: 0, output: 0 } },
+    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
     runs: [{ runId: 0, startedAt: 0, steps: [] } satisfies RunState],
   }
 }
@@ -55,17 +55,17 @@ test("applyAgentStats updates step.agent and accumulates job totals", () => {
     logPath: "/log",
   })
   applyAgentStats(s, step, {
-    tokens: { input: 100, output: 50 },
+    tokens: { totalInput: 100, cachedInput: 40, totalOutput: 50 },
     toolCalls: 3,
     costUsd: 0.04,
   })
 
   expect(step.agent?.provider).toBe("copilot")
-  expect(step.agent?.tokens).toEqual({ input: 100, output: 50 })
+  expect(step.agent?.tokens).toEqual({ totalInput: 100, cachedInput: 40, totalOutput: 50 })
   expect(step.agent?.toolCalls).toBe(3)
   expect(step.agent?.costUsd).toBe(0.04)
 
-  expect(s.totals.tokens).toEqual({ input: 100, output: 50 })
+  expect(s.totals.tokens).toEqual({ totalInput: 100, cachedInput: 40, totalOutput: 50 })
   expect(s.totals.costUsd).toBe(0.04)
 })
 
@@ -75,14 +75,20 @@ test("applyAgentStats delta-accumulates job totals across repeated stats.updated
   applyAgentStats(s, step, { provider: "p", model: "m", logPath: "/" })
 
   // Simulate two stats.updated events with increasing cumulative token counts
-  applyAgentStats(s, step, { tokens: { input: 100, output: 50 }, costUsd: 0.04 })
-  applyAgentStats(s, step, { tokens: { input: 200, output: 80 }, costUsd: 0.08 })
+  applyAgentStats(s, step, {
+    tokens: { totalInput: 100, cachedInput: 40, totalOutput: 50 },
+    costUsd: 0.04,
+  })
+  applyAgentStats(s, step, {
+    tokens: { totalInput: 200, cachedInput: 70, totalOutput: 80 },
+    costUsd: 0.08,
+  })
 
   // Step holds the latest cumulative value
-  expect(step.agent?.tokens).toEqual({ input: 200, output: 80 })
+  expect(step.agent?.tokens).toEqual({ totalInput: 200, cachedInput: 70, totalOutput: 80 })
   expect(step.agent?.costUsd).toBe(0.08)
   // Job totals match the latest value — delta logic prevents double-counting
-  expect(s.totals.tokens).toEqual({ input: 200, output: 80 })
+  expect(s.totals.tokens).toEqual({ totalInput: 200, cachedInput: 70, totalOutput: 80 })
   expect(s.totals.costUsd).toBeCloseTo(0.08)
 })
 
@@ -91,9 +97,15 @@ test("applyAgentStats accumulates job totals independently across two steps", ()
   const stepA: StepState = appendStep(s, "a")
   const stepB: StepState = appendStep(s, "b")
 
-  applyAgentStats(s, stepA, { tokens: { input: 100, output: 50 }, costUsd: 0.04 })
-  applyAgentStats(s, stepB, { tokens: { input: 200, output: 80 }, costUsd: 0.06 })
+  applyAgentStats(s, stepA, {
+    tokens: { totalInput: 100, cachedInput: 40, totalOutput: 50 },
+    costUsd: 0.04,
+  })
+  applyAgentStats(s, stepB, {
+    tokens: { totalInput: 200, cachedInput: 70, totalOutput: 80 },
+    costUsd: 0.06,
+  })
 
-  expect(s.totals.tokens).toEqual({ input: 300, output: 130 })
+  expect(s.totals.tokens).toEqual({ totalInput: 300, cachedInput: 110, totalOutput: 130 })
   expect(s.totals.costUsd).toBeCloseTo(0.1)
 })

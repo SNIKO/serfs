@@ -8,7 +8,7 @@ export type StepStatus = "pending" | "running" | "done" | "failed"
 export interface AgentState {
   provider: string
   model: string
-  tokens: { input: number; output: number }
+  tokens: { totalInput: number; cachedInput: number; totalOutput: number }
   costUsd?: number
   toolCalls: number
   logPath: string
@@ -38,7 +38,7 @@ export interface JobState {
   endedAt?: number
   error?: string
   totals: {
-    tokens: { input: number; output: number }
+    tokens: { totalInput: number; cachedInput: number; totalOutput: number }
     costUsd?: number
   }
   runs: RunState[]

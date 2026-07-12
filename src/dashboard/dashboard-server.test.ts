@@ -86,7 +86,7 @@ test("GET /api/flows/:id/jobs/:jobId returns the persisted job state", async () 
     flowId: "a",
     status: "done",
     startedAt: 1,
-    totals: { tokens: { input: 0, output: 0 } },
+    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
     runs: [],
   })
 
@@ -176,7 +176,7 @@ test("GET /api/flows/:id/jobs lists jobs filtered by status (default queued,runn
     flowId: "a",
     status: "running",
     startedAt: 1000,
-    totals: { tokens: { input: 0, output: 0 } },
+    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
     runs: [],
   })
   await saveState(jobDir("a", "J2", dir), {
@@ -185,7 +185,7 @@ test("GET /api/flows/:id/jobs lists jobs filtered by status (default queued,runn
     status: "done",
     startedAt: 2000,
     endedAt: 3000,
-    totals: { tokens: { input: 0, output: 0 } },
+    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
     runs: [],
   })
 
@@ -226,7 +226,7 @@ test("GET /api/flows/:id/jobs respects ?status and ?limit/?offset", async () => 
       status: "done",
       startedAt,
       endedAt: startedAt + 500,
-      totals: { tokens: { input: 0, output: 0 } },
+      totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
       runs: [],
     })
   }
@@ -292,7 +292,7 @@ test("GET …/runs/:runId/steps/:step/log returns NDJSON from the agent log file
     flowId: "a",
     status: "done",
     startedAt: 1000,
-    totals: { tokens: { input: 0, output: 0 } },
+    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
     runs: [
       {
         runId: 0,
@@ -304,7 +304,7 @@ test("GET …/runs/:runId/steps/:step/log returns NDJSON from the agent log file
             agent: {
               provider: "anthropic",
               model: "claude-opus-4-5",
-              tokens: { input: 100, output: 50 },
+              tokens: { totalInput: 100, cachedInput: 40, totalOutput: 50 },
               toolCalls: 0,
               logPath: agentLogPath("a", "J1", 0, "analyze", "anthropic", "claude-opus-4-5", dir),
             },
@@ -353,7 +353,7 @@ test("GET …/runs/:runId/steps/:step/log returns 404 when step has no agent", a
     flowId: "a",
     status: "done",
     startedAt: 1000,
-    totals: { tokens: { input: 0, output: 0 } },
+    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
     runs: [
       {
         runId: 0,

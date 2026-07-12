@@ -33,7 +33,7 @@ export interface AgentStatsPatch {
   provider?: string
   model?: string
   logPath?: string
-  tokens?: { input?: number; output?: number }
+  tokens?: { totalInput?: number; cachedInput?: number; totalOutput?: number }
   costUsd?: number
   toolCalls?: number
 }
@@ -46,13 +46,22 @@ export function applyAgentStats(state: JobState, step: StepState, patch: AgentSt
   if (patch.logPath !== undefined) step.agent.logPath = patch.logPath
 
   if (patch.tokens) {
-    const beforeIn = step.agent.tokens.input
-    const beforeOut = step.agent.tokens.output
-    if (patch.tokens.input !== undefined) step.agent.tokens.input = patch.tokens.input
-    if (patch.tokens.output !== undefined) step.agent.tokens.output = patch.tokens.output
+    const beforeTotalInput = step.agent.tokens.totalInput
+    const beforeCachedInput = step.agent.tokens.cachedInput
+    const beforeTotalOutput = step.agent.tokens.totalOutput
+    if (patch.tokens.totalInput !== undefined) {
+      step.agent.tokens.totalInput = patch.tokens.totalInput
+    }
+    if (patch.tokens.cachedInput !== undefined) {
+      step.agent.tokens.cachedInput = patch.tokens.cachedInput
+    }
+    if (patch.tokens.totalOutput !== undefined) {
+      step.agent.tokens.totalOutput = patch.tokens.totalOutput
+    }
 
-    state.totals.tokens.input += step.agent.tokens.input - beforeIn
-    state.totals.tokens.output += step.agent.tokens.output - beforeOut
+    state.totals.tokens.totalInput += step.agent.tokens.totalInput - beforeTotalInput
+    state.totals.tokens.cachedInput += step.agent.tokens.cachedInput - beforeCachedInput
+    state.totals.tokens.totalOutput += step.agent.tokens.totalOutput - beforeTotalOutput
   }
 
   if (patch.toolCalls !== undefined) {
@@ -70,7 +79,7 @@ function emptyAgentState(): AgentState {
   return {
     provider: "",
     model: "",
-    tokens: { input: 0, output: 0 },
+    tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 },
     toolCalls: 0,
     logPath: "",
   }

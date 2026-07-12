@@ -462,16 +462,20 @@ function mapUnknownItem(item: ThreadItem, phase: ItemEventPhase, state: RunState
 }
 
 function mapUsageToStats(usage: Usage, state: RunState): AgentEvent {
-  const input = usage.input_tokens
-  const output = usage.output_tokens
+  const totalInput = (state.stats.tokens.totalInput ?? 0) + usage.input_tokens
+  const cachedInput = (state.stats.tokens.cachedInput ?? 0) + usage.cached_input_tokens
+  const totalOutput = (state.stats.tokens.totalOutput ?? 0) + usage.output_tokens
   state.stats.tokens = {
-    input,
-    output,
-    total: input + output,
-    cachedInput: usage.cached_input_tokens,
-    reasoningOutput: (usage as Record<string, number | undefined>).reasoning_output_tokens,
+    totalInput,
+    cachedInput,
+    totalOutput,
+    reasoningOutput: usage.reasoning_output_tokens,
   }
-  return { type: "stats.updated", timestamp: Date.now(), data: state.stats }
+  return {
+    type: "stats.updated",
+    timestamp: Date.now(),
+    data: { ...state.stats, tokens: { ...state.stats.tokens } },
+  }
 }
 
 function buildShellStartedDetails(

@@ -165,17 +165,24 @@ export function mapCopilotEvent(event: SessionEvent, state: RunState): AgentEven
     }
 
     case "assistant.usage": {
-      const prevOutput = state.stats.tokens?.output ?? 0
-      const newOutput = prevOutput + (event.data.outputTokens ?? 0)
-      const newInput = event.data.inputTokens ?? state.stats.tokens?.input ?? 0
+      const totalInput = (state.stats.tokens.totalInput ?? 0) + (event.data.inputTokens ?? 0)
+      const cachedInput = (state.stats.tokens.cachedInput ?? 0) + (event.data.cacheReadTokens ?? 0)
+      const totalOutput = (state.stats.tokens.totalOutput ?? 0) + (event.data.outputTokens ?? 0)
       state.stats.tokens = {
-        input: newInput,
-        output: newOutput,
-        total: newInput + newOutput,
+        totalInput,
+        cachedInput,
+        totalOutput,
+        reasoningOutput: event.data.reasoningTokens ?? state.stats.tokens.reasoningOutput,
       }
       state.stats.costUsd = event.data.cost
       state.stats.durationMs = event.data.duration
-      return [{ type: "stats.updated", timestamp: ts, data: state.stats }]
+      return [
+        {
+          type: "stats.updated",
+          timestamp: ts,
+          data: { ...state.stats, tokens: { ...state.stats.tokens } },
+        },
+      ]
     }
 
     case "session.usage_info":

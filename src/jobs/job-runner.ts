@@ -62,7 +62,7 @@ async function initState<TPayload>(dir: string, args: RunJobArgs<TPayload>): Pro
     flowId: args.flowId,
     status: "running",
     startedAt: Date.now(),
-    totals: { tokens: { input: 0, output: 0 } },
+    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
     runs: [],
   }
   state.status = "running"

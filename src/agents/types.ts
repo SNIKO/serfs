@@ -132,10 +132,9 @@ export interface Agent {
 
 export interface AgentStats {
   tokens: {
-    input?: number
-    output?: number
-    total?: number
+    totalInput?: number
     cachedInput?: number
+    totalOutput?: number
     reasoningOutput?: number
   }
   context?: {
