@@ -1,18 +1,11 @@
-import type {
-  CopilotClientOptions,
-  MCPServerConfig as CopilotMcpServerConfig,
-  PermissionHandler,
-  SessionConfig,
+import {
+  approveAll,
+  type CopilotClientOptions,
+  type MCPServerConfig as CopilotMcpServerConfig,
+  type SessionConfig,
 } from "@github/copilot-sdk"
 
-import { renderMessages } from "../agent.ts"
 import type { CopilotAgentConfig, McpServerConfig, RunOptions } from "../types.ts"
-
-// approveAll from @github/copilot-sdk returns { kind: "approved" } but the CLI's Ej()
-// only handles "approve-once" / "approve-for-session" / "approve-for-location" - passing
-// "approved" hits the default case and throws "unexpected user permission response".
-// Using "approve-once" matches what the CLI interactive prompt layer expects.
-const approveOnce = (() => ({ kind: "approve-once" })) as unknown as PermissionHandler
 
 const COPILOT_CLIENT_OPTION_KEYS = [
   "connection",
@@ -30,7 +23,6 @@ const COPILOT_CLIENT_OPTION_KEYS = [
   "requestHandler",
   "onGitHubTelemetry",
   "sessionIdleTimeoutSeconds",
-  "enableRemoteSessions",
 ] satisfies (keyof CopilotClientOptions)[]
 
 const COPILOT_SESSION_OPTION_KEYS = [
@@ -96,7 +88,6 @@ const COPILOT_SESSION_OPTION_KEYS = [
   "enableHostGitOperations",
   "enableSessionStore",
   "enableSkills",
-  "remoteSession",
   "onEvent",
   "createSessionFsProvider",
   "sessionId",
@@ -125,37 +116,13 @@ export function buildCopilotSessionOptions<T>(
     ...sessionOptions,
     model: config.model ?? sessionOptions.model,
     reasoningEffort: config.effort ?? sessionOptions.reasoningEffort,
-    onPermissionRequest: config.copilotOptions?.onPermissionRequest ?? approveOnce,
+    onPermissionRequest: config.copilotOptions?.onPermissionRequest ?? approveAll,
     workingDirectory: config.cwd ?? sessionOptions.workingDirectory,
     streaming: options.streaming ?? sessionOptions.streaming,
     mcpServers: config.mcpServers
       ? translateMcpServers(config.mcpServers)
       : sessionOptions.mcpServers,
   }
-}
-
-export function buildCopilotPrompt<T>(options: RunOptions<T>): string {
-  const parts = [renderMessages(options.messages)]
-
-  if (options.outputSchema) {
-    const schema = options.outputSchema.toJSONSchema()
-    parts.push(`<output_contract>
-The final assistant message MUST be exactly one valid JSON value that conforms to this JSON Schema.
-
-JSON Schema:
-${JSON.stringify(schema, null, 2)}
-
-Rules:
-- Output only the JSON value.
-- Do not wrap it in markdown or code fences.
-- Do not include explanations, comments, reasoning, headings, or surrounding text.
-- The entire assistant message must be parseable by JSON.parse.
-- Use double-quoted JSON property names and string values.
-- Do not include properties not allowed by the schema.
-</output_contract>`)
-  }
-
-  return parts.join("\n\n")
 }
 
 function buildProviderSessionOptions(
@@ -200,7 +167,7 @@ function translateMcpServers(
 }
 
 function translateMcpServer(server: McpServerConfig): CopilotMcpServerConfig {
-  const tools = server.tools
+  const tools = server.tools.length > 0 ? server.tools : undefined
   if ("url" in server) {
     return { type: server.type, url: server.url, headers: server.headers, tools }
   }

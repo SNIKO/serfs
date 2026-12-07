@@ -1,77 +1,123 @@
 #!/usr/bin/env bun
 
-import { appendFile, mkdir } from "node:fs/promises"
-import { dirname } from "node:path"
+import { appendFile } from "node:fs/promises"
 
-import type { Agent, AgentEvent } from "../src/agents/index.ts"
+import { z } from "zod"
+
+import type { Agent, AgentEvent, McpServerConfig, RunHandle } from "../src/agents/index.ts"
 import { createAgent } from "../src/agents/index.ts"
 
+type TestProvider = "codex" | "copilot"
+
+const LOG_PATH = "agent-events.jsonl"
+
+const QUOTE_SCHEMA = z.object({
+  ticker: z.string(),
+  price: z.number(),
+  currency: z.string(),
+  usedMcpTool: z.boolean(),
+  note: z.string().nullable(),
+})
+
+const MCP_SERVERS: Record<string, McpServerConfig> = {
+  yfinance: {
+    enabled: true,
+    command: "uvx",
+    tools: [],
+    args: ["--from", "git+https://github.com/Alex2Yang97/yahoo-finance-mcp", "yahoo-finance-mcp"],
+  },
+}
+
+const AGENT_FACTORIES: Record<TestProvider, () => Agent> = {
+  codex: createCodexAgent,
+  copilot: createCopilotAgent,
+}
+
 async function main(): Promise<void> {
-  const agent = createCodexAgent()
+  const provider = parseProvider(process.argv[2])
+  const agent = AGENT_FACTORIES[provider]()
+  await prepareJsonlLog(LOG_PATH)
 
   try {
-    const handle = agent.run({
-      messages: [{ role: "user", content: "What MCP tools and skills do you have?" }],
-      emitRawEvents: false,
-    })
-
-    await prepareJsonlLog("agent-events.jsonl")
-
-    for await (const event of handle) {
-      await logJsonlEvent("agent-events.jsonl", event)
-      printEvent(event)
-    }
-
-    const output = await handle.output
-    console.log("\n=== OUTPUT ===")
-    console.log(output)
+    await runProbe(agent)
+    await runOutputSchemaTest(agent)
   } finally {
     await agent.close()
   }
 }
 
+function parseProvider(value: string | undefined): TestProvider {
+  if (value === undefined || value === "codex" || value === "copilot") {
+    return value ?? "codex"
+  }
+  throw new Error(`Unknown provider "${value}". Use "codex" or "copilot".`)
+}
+
 function createCodexAgent(): Agent {
-  const agent = createAgent({
+  return createAgent({
     provider: "codex",
-    model: "gpt-5.4-mini",
-    env: {
-      CODEX_HOME: `${process.cwd()}/.codex`,
-    },
-    mcpServers: {
-      yfinance: {
-        enabled: true,
-        command: "uvx",
-        tools: [],
-        args: [
-          "--from",
-          "git+https://github.com/Alex2Yang97/yahoo-finance-mcp",
-          "yahoo-finance-mcp",
-        ],
-      },
-    },
-    providerOptions: {
+    model: "gpt-5.6-luna",
+    mcpServers: MCP_SERVERS,
+    codexOptions: {
       sandboxMode: "workspace-write",
-      approvalPolicy: "never",
       networkAccessEnabled: true,
       modelReasoningEffort: "low",
     },
   })
-
-  return agent
 }
 
-async function prepareJsonlLog(path: string | undefined): Promise<void> {
-  if (!path) {
-    return
+function createCopilotAgent(): Agent {
+  return createAgent({
+    provider: "copilot",
+    model: "gpt-5.6-luna",
+    effort: "low",
+    mcpServers: MCP_SERVERS,
+  })
+}
+
+async function runProbe(agent: Agent): Promise<void> {
+  printSection(`PROBE (${agent.provider} / ${agent.model})`)
+  const handle = agent.run({
+    messages: [{ role: "user", content: "What MCP tools and skills do you have?" }],
+  })
+
+  const output = await consumeRun(handle)
+  printSection("PROBE OUTPUT")
+  console.log(output)
+}
+
+async function runOutputSchemaTest(agent: Agent): Promise<void> {
+  printSection(`OUTPUT SCHEMA (${agent.provider} / ${agent.model})`)
+  const handle = agent.run({
+    messages: [
+      {
+        role: "user",
+        content:
+          "Use the yfinance MCP server to get the latest stock price of MSFT. Set usedMcpTool to true only if you called an MCP tool.",
+      },
+    ],
+    outputSchema: QUOTE_SCHEMA,
+  })
+
+  const output = await consumeRun(handle)
+  printSection("OUTPUT SCHEMA RESULT")
+  console.log(JSON.stringify(output, null, 2))
+  console.log(`typeof price: ${typeof output.price}, usedMcpTool: ${output.usedMcpTool}`)
+}
+
+async function consumeRun<T>(handle: RunHandle<T>): Promise<T> {
+  for await (const event of handle) {
+    await logJsonlEvent(LOG_PATH, event)
+    printEvent(event)
   }
-  await mkdir(dirname(path), { recursive: true })
+  return handle.output
+}
+
+async function prepareJsonlLog(path: string): Promise<void> {
   await Bun.write(path, "")
 }
 
-async function logJsonlEvent(path: string | undefined, event: AgentEvent): Promise<void> {
-  if (!path) {
-    return
-  }
+async function logJsonlEvent(path: string, event: AgentEvent): Promise<void> {
   await appendFile(path, `${JSON.stringify(event)}\n`)
 }
 
@@ -87,19 +133,13 @@ function printEvent(event: AgentEvent): void {
       process.stderr.write(event.data.delta)
       return
     case "tool.started":
-      console.log(`\n[tool.started] ${event.data.name}`)
+      console.log(`\n[tool.started] ${event.data.toolType} ${JSON.stringify(event.data.details)}`)
       return
     case "tool.progress":
       process.stdout.write(event.data.message)
       return
     case "tool.completed":
-      console.log(`\n[tool.completed] ${event.data.name} success=${event.data.success}`)
-      if (event.data.error) {
-        console.error(event.data.error)
-      }
-      return
-    case "file.changed":
-      console.log(`\n[file.changed] ${event.data.changes.length} change(s)`)
+      console.log(`\n[tool.completed] ${event.data.toolType} success=${event.data.success}`)
       return
     case "stats.updated":
       console.log(`\n[stats.updated] ${JSON.stringify(event.data)}`)
@@ -113,6 +153,10 @@ function printEvent(event: AgentEvent): void {
     default:
       console.log(`\n[event] ${event.type}`)
   }
+}
+
+function printSection(title: string): void {
+  console.log(`\n=== ${title} ===`)
 }
 
 main().catch((error: unknown) => {

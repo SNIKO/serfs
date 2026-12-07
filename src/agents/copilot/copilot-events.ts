@@ -15,6 +15,8 @@ import type {
 
 type CopilotToolStartData = Extract<SessionEvent, { type: "tool.execution_start" }>["data"]
 type CopilotToolCompleteData = Extract<SessionEvent, { type: "tool.execution_complete" }>["data"]
+type CopilotToolArguments = CopilotToolStartData["arguments"]
+type CopilotArgumentRecord = Extract<NonNullable<CopilotToolArguments>, Record<string, unknown>>
 
 type ActiveTool =
   | { toolType: "shell"; details: ShellToolCompletedDetails }
@@ -489,23 +491,23 @@ function isShellTool(data: CopilotToolStartData): boolean {
   return getCommandArgument(data.arguments).length > 0
 }
 
-function getCommandArgument(argumentsValue: Record<string, unknown> | undefined): string {
-  if (!argumentsValue) {
+function getCommandArgument(argumentsValue: CopilotToolArguments): string {
+  if (!isArgumentRecord(argumentsValue)) {
     return ""
   }
   const command = argumentsValue.command ?? argumentsValue.cmd ?? argumentsValue.script
   return typeof command === "string" ? command : ""
 }
 
-function getStringArgument(
-  argumentsValue: Record<string, unknown> | undefined,
-  name: string,
-): string {
-  const value = argumentsValue?.[name]
+function getStringArgument(argumentsValue: CopilotToolArguments, name: string): string {
+  if (!isArgumentRecord(argumentsValue)) {
+    return ""
+  }
+  const value = argumentsValue[name]
   return typeof value === "string" ? value : ""
 }
 
-function getFilePathArgument(argumentsValue: Record<string, unknown> | undefined): string {
+function getFilePathArgument(argumentsValue: CopilotToolArguments): string {
   return getStringArgument(argumentsValue, "path") || getStringArgument(argumentsValue, "filePath")
 }
 
@@ -523,3 +525,6 @@ function getTerminalExitCode(data: CopilotToolCompleteData): number | null {
   const terminalContent = data.result?.contents?.find((content) => content.type === "terminal")
   return terminalContent?.exitCode ?? null
 }
+
+const isArgumentRecord = (value: CopilotToolArguments): value is CopilotArgumentRecord =>
+  typeof value === "object" && value !== null && !Array.isArray(value)

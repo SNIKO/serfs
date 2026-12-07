@@ -1,4 +1,8 @@
-import type { CodexOptions, ThreadOptions as CodexThreadOptions } from "@openai/codex-sdk"
+import type {
+  ApprovalMode,
+  CodexOptions,
+  ThreadOptions as CodexThreadOptions,
+} from "@openai/codex-sdk"
 
 import type { CodexAgentConfig, CodexProviderOptions, McpServerConfig } from "../types.ts"
 
@@ -15,6 +19,7 @@ export function buildCodexOptions(agentConfig: CodexAgentConfig): CodexOptions {
     userProvidedCodexOptions.config,
     agentConfig.mcpServers,
     shellPath,
+    userProvidedCodexOptions.approvalPolicy,
   )
 
   return {
@@ -23,6 +28,7 @@ export function buildCodexOptions(agentConfig: CodexAgentConfig): CodexOptions {
     apiKey: userProvidedCodexOptions.apiKey,
     env: buildCodexEnv(agentConfig.env, userProvidedCodexOptions.env),
     config: hasObjectKeys(codexConfig) ? codexConfig : undefined,
+    configOverrides: userProvidedCodexOptions.configOverrides,
   }
 }
 
@@ -39,6 +45,7 @@ export function buildCodexThreadOptions(agentConfig: CodexAgentConfig): CodexThr
     approvalPolicy: providerOptions.approvalPolicy,
     additionalDirectories: providerOptions.additionalDirectories,
     model: agentConfig.model ?? providerOptions.model,
+    threadSource: providerOptions.threadSource,
     workingDirectory: agentConfig.cwd ?? providerOptions.workingDirectory,
   }
 }
@@ -68,6 +75,7 @@ function buildCodexConfig(
   userProvidedCodexConfig?: CodexConfigObject,
   mcpServers?: Record<string, McpServerConfig>,
   shellPath?: string,
+  approvalPolicy?: ApprovalMode,
 ): CodexConfigObject {
   const mergedCodexConfig: CodexConfigObject = {
     ...(userProvidedCodexConfig ?? {}),
@@ -82,7 +90,7 @@ function buildCodexConfig(
   }
 
   if (mcpServers) {
-    mergedCodexConfig.mcp_servers = translateMcpServers(mcpServers)
+    mergedCodexConfig.mcp_servers = translateMcpServers(mcpServers, approvalPolicy)
   } else if (userProvidedCodexConfig?.mcp_servers !== undefined) {
     mergedCodexConfig.mcp_servers = userProvidedCodexConfig.mcp_servers
   }
@@ -100,20 +108,26 @@ function buildShellEnvironmentPolicy(
   return { ...policy, set: { PATH: shellPath, ...set } }
 }
 
-function translateMcpServers(mcpServers?: Record<string, McpServerConfig>): CodexConfigObject {
+function translateMcpServers(
+  mcpServers: Record<string, McpServerConfig> | undefined,
+  approvalPolicy: ApprovalMode | undefined,
+): CodexConfigObject {
   const codexMcpServers: CodexConfigObject = {}
   if (!mcpServers) {
     return codexMcpServers
   }
 
   for (const [name, server] of Object.entries(mcpServers)) {
-    codexMcpServers[name] = translateMcpServer(server)
+    codexMcpServers[name] = translateMcpServer(server, approvalPolicy)
   }
 
   return codexMcpServers
 }
 
-function translateMcpServer(server: McpServerConfig): CodexConfigObject {
+function translateMcpServer(
+  server: McpServerConfig,
+  approvalPolicy: ApprovalMode | undefined,
+): CodexConfigObject {
   const codexServer: CodexConfigObject = { enabled: server.enabled }
   if ("url" in server) {
     codexServer.url = server.url
@@ -131,6 +145,10 @@ function translateMcpServer(server: McpServerConfig): CodexConfigObject {
   }
   if (server.tools.length > 0) {
     codexServer.enabled_tools = server.tools
+  }
+  // Allow configured MCP tools by default; an explicit approval policy is left to Codex.
+  if (approvalPolicy === undefined) {
+    codexServer.default_tools_approval_mode = "approve"
   }
   return codexServer
 }
