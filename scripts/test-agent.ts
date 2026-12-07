@@ -7,7 +7,7 @@ import { z } from "zod"
 import type { Agent, AgentEvent, McpServerConfig, RunHandle } from "../src/agents/index.ts"
 import { createAgent } from "../src/agents/index.ts"
 
-type TestProvider = "codex" | "copilot"
+type TestProvider = "codex" | "copilot" | "claude"
 
 const LOG_PATH = "agent-events.jsonl"
 
@@ -31,6 +31,7 @@ const MCP_SERVERS: Record<string, McpServerConfig> = {
 const AGENT_FACTORIES: Record<TestProvider, () => Agent> = {
   codex: createCodexAgent,
   copilot: createCopilotAgent,
+  claude: createClaudeAgent,
 }
 
 async function main(): Promise<void> {
@@ -47,10 +48,10 @@ async function main(): Promise<void> {
 }
 
 function parseProvider(value: string | undefined): TestProvider {
-  if (value === undefined || value === "codex" || value === "copilot") {
+  if (value === undefined || value === "codex" || value === "copilot" || value === "claude") {
     return value ?? "codex"
   }
-  throw new Error(`Unknown provider "${value}". Use "codex" or "copilot".`)
+  throw new Error(`Unknown provider "${value}". Use "codex", "copilot" or "claude".`)
 }
 
 function createCodexAgent(): Agent {
@@ -70,6 +71,15 @@ function createCopilotAgent(): Agent {
   return createAgent({
     provider: "copilot",
     model: "gpt-5.6-luna",
+    effort: "low",
+    mcpServers: MCP_SERVERS,
+  })
+}
+
+function createClaudeAgent(): Agent {
+  return createAgent({
+    provider: "claude",
+    model: "claude-sonnet-5-5",
     effort: "low",
     mcpServers: MCP_SERVERS,
   })
