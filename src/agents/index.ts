@@ -1,3 +1,4 @@
+import { createClaudeAgent } from "./claude/index.ts"
 import { createCodexAgent } from "./codex/index.ts"
 import { createCopilotAgent } from "./copilot/index.ts"
 import type { Agent, AgentConfig } from "./types.ts"
@@ -29,7 +30,7 @@ export function createAgent(config: AgentConfig): Agent {
       throw new Error("OpenCode adapter not implemented yet")
 
     case "claude":
-      throw new Error("Claude adapter not implemented yet")
+      return createClaudeAgent(config)
   }
 }
 
