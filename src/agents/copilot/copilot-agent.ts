@@ -1,13 +1,9 @@
 import { CopilotClient, type SessionEvent } from "@github/copilot-sdk"
 
 import { subscriptionToAsyncGenerator } from "../../utils/subscription.ts"
-import { runWithEvents, tryParseOutput } from "../agent.ts"
+import { renderMessages, runWithEvents, tryParseOutput } from "../agent.ts"
 import type { Agent, AgentEvent, CopilotAgentConfig, RunHandle, RunOptions } from "../types.ts"
-import {
-  buildCopilotClientOptions,
-  buildCopilotPrompt,
-  buildCopilotSessionOptions,
-} from "./copilot-config.ts"
+import { buildCopilotClientOptions, buildCopilotSessionOptions } from "./copilot-config.ts"
 import {
   createErrorEvent,
   createRawEvent,
@@ -77,7 +73,10 @@ async function* runCopilotSession<T>(
     onAbort: () => session.abort(),
   })
 
-  await session.send({ prompt: buildCopilotPrompt(options) })
+  await session.send({
+    prompt: renderMessages(options.messages),
+    responseSchema: options.outputSchema,
+  })
 
   for await (const event of events) {
     if (emitRawEvents) {

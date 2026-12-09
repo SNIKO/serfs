@@ -23,6 +23,7 @@ test("accumulates usage from completed turns", () => {
       completedTurn({
         input_tokens: 100,
         cached_input_tokens: 40,
+        cache_write_input_tokens: 0,
         output_tokens: 20,
         reasoning_output_tokens: 5,
       }),
@@ -34,6 +35,7 @@ test("accumulates usage from completed turns", () => {
       completedTurn({
         input_tokens: 60,
         cached_input_tokens: 10,
+        cache_write_input_tokens: 0,
         output_tokens: 15,
         reasoning_output_tokens: 7,
       }),

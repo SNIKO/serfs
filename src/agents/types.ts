@@ -1,3 +1,4 @@
+import type { Options as ClaudeSdkOptions } from "@anthropic-ai/claude-agent-sdk"
 import type {
   CopilotClientOptions,
   SessionConfig as CopilotSessionConfig,
@@ -42,6 +43,9 @@ export type CodexProviderOptions = CodexOptions & CodexThreadOptions
 
 export type CopilotProviderOptions = CopilotClientOptions & Partial<CopilotSessionConfig>
 
+/** Any Claude Agent SDK option. Fields owned by BaseAgentConfig and RunOptions override their counterparts here. */
+export type ClaudeProviderOptions = ClaudeSdkOptions
+
 export type ReasoningEffort = "low" | "medium" | "high" | "xhigh"
 
 export interface BaseAgentConfig {
@@ -69,7 +73,7 @@ export interface OpenCodeAgentConfig extends BaseAgentConfig {
 
 export interface ClaudeAgentConfig extends BaseAgentConfig {
   provider: "claude"
-  claudeOptions?: never
+  claudeOptions?: ClaudeProviderOptions
 }
 
 export type AgentConfig =
