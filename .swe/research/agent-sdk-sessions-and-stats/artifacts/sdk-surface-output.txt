@@ -1,0 +1,103 @@
+== @openai/codex-sdk/package.json : "version"
+3:  "version": "0.174.0",
+
+== @openai/codex-sdk/dist/index.d.ts : startThread(options
+280:    startThread(options?: ThreadOptions): Thread;
+
+== @openai/codex-sdk/dist/index.d.ts : resumeThread(id
+288:    resumeThread(id: string, options?: ThreadOptions): Thread;
+
+== @openai/codex-sdk/dist/index.d.ts : get id()
+212:    get id(): string | null;
+
+== @openai/codex-sdk/dist/index.d.ts : runStreamed(input
+214:    runStreamed(input: Input, turnOptions?: TurnOptions): Promise<StreamedTurn>;
+
+== @openai/codex-sdk/dist/index.d.ts : type StreamedTurn
+191:type StreamedTurn = {
+192-    events: AsyncGenerator<ThreadEvent>;
+193-};
+
+== @openai/codex-sdk/dist/index.d.ts : type Usage = 
+120:type Usage = {
+121-    /** The number of input tokens used during the turn. */
+122-    input_tokens: number;
+123-    /** The number of cached input tokens used during the turn. */
+124-    cached_input_tokens: number;
+125-    /** The number of input tokens written to the prompt cache during the turn. */
+126-    cache_write_input_tokens: number;
+127-    /** The number of output tokens used during the turn. */
+128-    output_tokens: number;
+129-    /** The number of reasoning output tokens used during the turn. */
+130-    reasoning_output_tokens: number;
+
+== @openai/codex-sdk/dist/index.d.ts : type ThreadStartedEvent
+107:type ThreadStartedEvent = {
+108-    type: "thread.started";
+109-    /** The identifier of the new thread. Can be used to resume the thread later. */
+110-    thread_id: string;
+--
+291:export { type AgentMessageItem, type ApprovalMode, Codex, type CodexOptions, type CommandExecutionItem, type CyberAccessProgram, type ErrorItem, type FileChangeItem, type Input, type ItemCompletedEvent, type ItemStartedEvent, type ItemUpdatedEvent, type McpToolCallItem, type ModelReasoningEffort, type ReasoningItem, type RunResult, type RunStreamedResult, type SandboxMode, Thread, type ThreadError, type ThreadErrorEvent, type ThreadEvent, type ThreadItem, type ThreadOptions, type ThreadStartedEvent, type TodoListItem, type TurnCompletedEvent, type TurnFailedEvent, type TurnOptions, type TurnStartedEvent, type Usage, type UserInput, type WebSearchItem, type WebSearchMode };
+
+== @github/copilot-sdk/package.json : "version": "1.0.34"
+8:    "version": "1.0.34",
+
+== @github/copilot-sdk/dist/client.d.ts : createSession(config
+265:    createSession(config: SessionConfig): Promise<CopilotSession>;
+
+== @github/copilot-sdk/dist/session.d.ts : on(handler
+245:    on(handler: SessionEventHandler): () => void;
+
+== @github/copilot-sdk/dist/session.d.ts : get sessionId
+104:    get sessionId(): string;
+
+== @github/copilot-sdk/dist/session.d.ts : sendAndWait<TResult>(options: MessageOptions | string
+195:    sendAndWait<TResult>(options: MessageOptions | string, responseSchema: ResponseSchema<TResult>, timeout?: number): Promise<TResult>;
+
+== @github/copilot-sdk/dist/session.d.ts :     abort(): Promise<void>
+346:    abort(): Promise<void>;
+
+== @github/copilot-sdk/dist/session.d.ts :     disconnect(): Promise<void>
+323:    disconnect(): Promise<void>;
+
+== @github/copilot-sdk/dist/generated/session-events.d.ts : Session event "assistant.usage"
+8263: * Session event "assistant.usage". LLM API call usage metrics including tokens, costs, quotas, and billing information
+
+== @github/copilot-sdk/dist/generated/session-events.d.ts : Session event "session.usage_info"
+4800: * Session event "session.usage_info". Current context window usage statistics including token and message counts
+
+== @github/copilot-sdk/dist/generated/session-events.d.ts : Session event "session.shutdown"
+3999: * Session event "session.shutdown". Session termination metrics including usage statistics, code changes, and shutdown reason
+
+== @github/copilot-sdk/dist/types.d.ts : export interface ResumeSessionConfig
+3167:export interface ResumeSessionConfig extends SessionConfigBase {
+
+== @anthropic-ai/claude-agent-sdk/sdk.d.ts :     resume?: string;
+2301:    resume?: string;
+
+== @anthropic-ai/claude-agent-sdk/sdk.d.ts :     sessionId?: string;
+2307:    sessionId?: string;
+
+== @anthropic-ai/claude-agent-sdk/sdk.d.ts :     forkSession?: boolean;
+1892:    forkSession?: boolean;
+
+== @anthropic-ai/claude-agent-sdk/sdk.d.ts :     persistSession?: boolean;
+2000:    persistSession?: boolean;
+
+== @anthropic-ai/claude-agent-sdk/sdk.d.ts : export declare type ModelUsage
+1604:export declare type ModelUsage = {
+
+== @anthropic-ai/claude-agent-sdk/sdk.d.ts : export declare type SDKResultSuccess
+6627:export declare type SDKResultSuccess = {
+
+== @anthropic-ai/claude-agent-sdk/sdk.d.ts : Cumulative estimated cost in USD for this query() call
+6533:     * Cumulative estimated cost in USD for this query() call, covering the same calls as modelUsage (billed permission classifier calls and stopped or cut calls included, which maxBudgetUsd / --max-budget-usd therefore counts) and sharing its lifecycle: cumulative across turns in streaming-input sessions — each result carries the running total so far, so read the latest result rather than summing across results. Crash/startup-error results may carry zeroed values, a resumed or forked session continues from the total its transcript saved, when it has one (so the first result already carries the earlier turns; maxBudgetUsd counts only the spend since this query() call started or last /clear), and a mid-session /clear resets the running total. An estimate, not a billing statement.
+
+== @anthropic-ai/claude-agent-sdk/sdk.d.ts : MAIN AGENT LOOP ONLY
+6537:     * MAIN AGENT LOOP ONLY — excludes Task subagent, sidechain, and auxiliary model calls, and is per-turn in streaming-input sessions. Prefer modelUsage for token/cost accounting.
+--
+6721:     * MAIN AGENT LOOP ONLY — excludes Task subagent, sidechain, and auxiliary model calls, and is per-turn in streaming-input sessions. Prefer modelUsage for token/cost accounting.
+
+== @anthropic-ai/claude-agent-sdk/sdk.d.ts : Crash/startup-error results may carry zeroed
+6533:     * Cumulative estimated cost in USD for this query() call, covering the same calls as modelUsage (billed permission classifier calls and stopped or cut calls included, which maxBudgetUsd / --max-budget-usd therefore counts) and sharing its lifecycle: cumulative across turns in streaming-input sessions — each result carries the running total so far, so read the latest result rather than summing across results. Crash/startup-error results may carry zeroed values, a resumed or forked session continues from the total its transcript saved, when it has one (so the first result already carries the earlier turns; maxBudgetUsd counts only the spend since this query() call started or last /clear), and a mid-session /clear resets the running total. An estimate, not a billing statement.
+
