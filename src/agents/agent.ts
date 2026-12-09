@@ -1,5 +1,16 @@
-import { createAsyncQueue } from "../utils/asyncQueue.ts"
-import type { AgentEvent, Message, RunHandle, RunOptions } from "./types.ts"
+import type {
+  AgentErrorEvent,
+  AgentEvent,
+  AgentStats,
+  ErrorCode,
+  Message,
+  RunOptions,
+} from "./types.ts"
+
+export type UsageCounters = Pick<AgentStats, "tokens" | "costUsd">
+
+const TOKEN_COUNTERS = ["totalInput", "cachedInput", "totalOutput", "reasoningOutput"] as const
+const RUN_COUNTERS = ["toolCalls", "costUsd", "durationMs"] as const
 
 export function renderMessages(messages: Message[]): string {
   return messages
@@ -7,62 +18,81 @@ export function renderMessages(messages: Message[]): string {
     .join("\n\n")
 }
 
-export function runWithEvents<T>(
-  source: AsyncGenerator<AgentEvent, void>,
-  promise: Promise<T>,
-  reject: (error: Error) => void,
-): RunHandle<T> {
-  const eventQueue = createAsyncQueue<AgentEvent>()
-
-  void (async () => {
-    try {
-      for await (const event of source) {
-        eventQueue.push(event)
-      }
-      eventQueue.close()
-    } catch (e) {
-      const error = e instanceof Error ? e : new Error(String(e))
-      reject(error)
-      eventQueue.fail(error)
-    }
-  })()
-
-  const handle = promise as RunHandle<T>
-  handle[Symbol.asyncIterator] = () => eventQueue[Symbol.asyncIterator]()
-  handle.output = promise
-  return handle
+export function snapshotStats(stats: AgentStats): AgentStats {
+  const snapshot = { ...stats, tokens: { ...stats.tokens } }
+  if (stats.context) snapshot.context = { ...stats.context }
+  return snapshot
 }
 
-export type ParseResult<T> =
-  | { ok: true; output: T }
-  | { ok: false; error: Error; event: AgentEvent }
+export function subtractPreviousUsage(
+  usage: UsageCounters,
+  previous?: UsageCounters,
+): UsageCounters {
+  if (!previous) return usage
+  const counters = { ...usage, tokens: { ...usage.tokens } }
+  if (usage.costUsd !== undefined) {
+    const baseline = previous.costUsd ?? 0
+    if (usage.costUsd < baseline) return usage
+    counters.costUsd = usage.costUsd - baseline
+  }
+  for (const key of TOKEN_COUNTERS) {
+    const current = usage.tokens[key]
+    if (current === undefined) continue
+    const baseline = previous.tokens[key] ?? 0
+    if (current < baseline) return usage
+    counters.tokens[key] = current - baseline
+  }
+  return counters
+}
 
 export function stripCodeBlock(content: string): string {
   const trimmed = content.trim()
   const fence = /^```[\w-]*\s*\n?([\s\S]*?)\n?```$/m
   const match = trimmed.match(fence)
-  return match ? match[1].trim() : trimmed
+  return match?.[1]?.trim() ?? trimmed
 }
 
-export function tryParseOutput<T>(
+export async function* parseTurnOutput<T>(
   rawOutput: string,
-  schema: RunOptions<T>["outputSchema"] | undefined,
-  onError: (error: Error) => AgentEvent,
-): ParseResult<T> {
+  schema: RunOptions<T>["outputSchema"],
+): AsyncGenerator<AgentEvent, T> {
   const cleaned = stripCodeBlock(rawOutput)
-
-  if (!schema) {
-    return { ok: true, output: cleaned as T }
-  }
+  // RunOptions defaults to string when the caller supplies no output schema.
+  if (!schema) return cleaned as T
 
   try {
-    return { ok: true, output: schema.parse(JSON.parse(cleaned)) as T }
-  } catch (e) {
-    const error = e instanceof Error ? e : new Error(String(e))
-    return {
-      ok: false,
-      error,
-      event: onError(error),
-    }
+    return schema.parse(JSON.parse(cleaned))
+  } catch (err) {
+    const error = err instanceof Error ? err : new Error(String(err))
+    yield createErrorEvent({
+      code: "PARSE_ERROR",
+      message: `Failed to parse output: ${error.message}`,
+    })
+    throw error
   }
+}
+
+export function addTurnStats(totals: AgentStats, turn: AgentStats): AgentStats {
+  const next = snapshotStats(totals)
+  for (const key of RUN_COUNTERS) {
+    if (turn[key] !== undefined) next[key] = (next[key] ?? 0) + turn[key]
+  }
+  for (const key of TOKEN_COUNTERS) {
+    if (turn.tokens[key] !== undefined)
+      next.tokens[key] = (next.tokens[key] ?? 0) + turn.tokens[key]
+  }
+  if (turn.context) next.context = { ...turn.context }
+  return next
+}
+
+export function createErrorEvent({
+  code,
+  message,
+  recoverable = false,
+}: {
+  code: ErrorCode
+  message: string
+  recoverable?: boolean
+}): AgentErrorEvent {
+  return { type: "error", timestamp: Date.now(), data: { code, message, recoverable } }
 }

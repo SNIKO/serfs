@@ -8,7 +8,8 @@ Build thin adapters that expose external coding agents through the local `Agent`
 
 Success criteria:
 - `createAgent(config)` can instantiate the provider.
-- `agent.run(options)` returns a `RunHandle<T>` via `runWithEvents`.
+- Implement the adapter with `createSessionAgent` and a per-turn generator that yields `AgentEvent` values and returns the output. The shared wrapper provides `RunHandle<T>`, session guards, and session totals.
+- `createSession()` and `send()` keep one provider conversation across turns.
 - Provider output is mapped to local `AgentEvent` values.
 - `outputSchema`, `abortSignal`, `cwd`, `env`, `model`, `mcpServers`, and `providerOptions` are supported when the provider supports equivalents.
 - `close()` releases resources or is a documented no-op.
@@ -16,8 +17,9 @@ Success criteria:
 ## Local contracts
 
 Read these before implementing:
-- `./types.ts` — `Agent`, `AgentConfig`, `RunOptions`, `RunHandle`, `AgentEvent`, `McpServerConfig`.
-- `./agent.ts` — `renderMessages`, `runWithEvents`, `tryParseOutput`, `stripCodeBlock`.
+- `./types.ts` — `Agent`, `AgentSession`, `AgentConfig`, `RunOptions`, `RunHandle`, `AgentEvent`, `McpServerConfig`.
+- `./agent-session.ts` — `createSessionAgent` wraps the session driver. Use `rejectTurn` for adapter-specific configuration failures.
+- `./agent.ts` — use `subtractPreviousUsage` when the provider reports cumulative usage, `createErrorEvent` for event mapping, and `renderMessages` and `parseTurnOutput` for input and output.
 - `./index.ts` — provider factory wiring.
 - Existing wrappers, especially `./codex/codex-agent.ts`, `./codex/codex-config.ts`, `./codex/codex-events.ts`, and `./copilot/`, for local style and mapping patterns.
 
@@ -45,7 +47,7 @@ Map provider events into the local union:
 ## Structured output
 
 - Prefer native JSON Schema / structured output support.
-- If unavailable, add a strict JSON-only instruction to the prompt and parse with `tryParseOutput`.
+- If unavailable, add a strict JSON-only instruction to the prompt and parse with `parseTurnOutput`.
 - On parse failure, yield `PARSE_ERROR` and reject.
 
 ## MCP

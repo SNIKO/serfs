@@ -1,125 +1,94 @@
 import { type Options as ClaudeOptions, query } from "@anthropic-ai/claude-agent-sdk"
-
-import { renderMessages, runWithEvents, tryParseOutput } from "../agent.ts"
-import type { Agent, AgentEvent, ClaudeAgentConfig, RunHandle, RunOptions } from "../types.ts"
+import { parseTurnOutput, renderMessages, type UsageCounters } from "../agent.ts"
+import { createSessionAgent, rejectTurn } from "../agent-session.ts"
+import type { Agent, AgentEvent, ClaudeAgentConfig, RunOptions } from "../types.ts"
 import { buildClaudeOptions, getMcpServerKeys } from "./claude-config.ts"
 import {
-  createErrorEvent,
   createRawEvent,
   createRunState,
-  formatParseError,
   mapClaudeMessage,
   type RunState,
   selectOutputSource,
-  snapshotStats,
 } from "./claude-events.ts"
 
-interface ClaudeRun<T> {
-  options: RunOptions<T>
-  sdkOptions: ClaudeOptions
-  state: RunState
-  resolve: (output: T) => void
-  reject: (error: Error) => void
+interface ClaudeConversation {
+  id?: string
+  cumulativeUsage?: UsageCounters
 }
 
 export function createClaudeAgent(config: ClaudeAgentConfig): Agent {
-  return {
+  return createSessionAgent({
     provider: config.provider,
     model: config.model,
-    run: (options) => runClaudeAgent(options, config),
-    close: closeClaudeAgent,
-  }
+    createDriver() {
+      const conversation: ClaudeConversation = {}
+      return { turn: (options) => runClaudeTurn(options, { config, conversation }) }
+    },
+  })
 }
 
-function runClaudeAgent<T = string>(
+async function* runClaudeTurn<T>(
   options: RunOptions<T>,
-  config: ClaudeAgentConfig,
-): RunHandle<T> {
-  const abortController = linkAbortController(options.abortSignal)
+  { config, conversation }: { config: ClaudeAgentConfig; conversation: ClaudeConversation },
+): AsyncGenerator<AgentEvent, T> {
+  if (conversation.id !== undefined && config.claudeOptions?.persistSession === false) {
+    return yield* rejectTurn("Claude sessions require persistSession")
+  }
+
+  const abortController = new AbortController()
   const sdkOptions = buildClaudeOptions(config, {
     abortController,
     includePartialMessages: options.streaming ?? false,
     outputSchema: options.outputSchema?.toJSONSchema(),
+    resume: conversation.id,
   })
-  const state = createRunState(getMcpServerKeys(sdkOptions))
-  const { promise, resolve, reject } = Promise.withResolvers<T>()
-  const events = streamClaudeRunEvents({ options, sdkOptions, state, resolve, reject })
-
-  return runWithEvents(events, promise, reject)
-}
-
-async function* streamClaudeRunEvents<T>(run: ClaudeRun<T>): AsyncGenerator<AgentEvent, void> {
-  try {
-    yield* runClaudeQuery(run)
-    yield* finishClaudeRun(run)
-  } catch (error) {
-    const runError = error instanceof Error ? error : new Error(String(error))
-    const isAborted = run.options.abortSignal?.aborted ?? false
-    // The SDK throws after an error result, which has already produced its error event.
-    if (run.state.errorMessage === undefined) {
-      yield createErrorEvent(isAborted ? "ABORTED" : "PROVIDER_ERROR", runError.message, isAborted)
-    }
-    run.reject(runError)
-  }
-}
-
-async function* runClaudeQuery<T>(run: ClaudeRun<T>): AsyncGenerator<AgentEvent, void> {
-  const { options, sdkOptions, state } = run
-  const prompt = renderMessages(options.messages)
-  const claudeQuery = query({ prompt, options: sdkOptions })
-  let isDrained = false
-
-  try {
-    for await (const message of claudeQuery) {
-      if (options.emitRawEvents ?? false) {
-        yield createRawEvent(message)
-      }
-      yield* mapClaudeMessage(message, state)
-    }
-    isDrained = true
-  } finally {
-    if (!isDrained) {
-      claudeQuery.close()
-    }
-  }
-}
-
-async function* finishClaudeRun<T>(run: ClaudeRun<T>): AsyncGenerator<AgentEvent, void> {
-  const { options, state } = run
-  if (state.errorMessage !== undefined) {
-    run.reject(new Error(state.errorMessage))
-    return
-  }
-  if (!state.hasResult) {
-    const isAborted = options.abortSignal?.aborted ?? false
-    throw new Error(isAborted ? "Claude run aborted" : "Claude run ended without a result")
-  }
+  const state = createRunState(getMcpServerKeys(sdkOptions), conversation.cumulativeUsage)
+  yield* streamClaudeQuery(options, { sdkOptions, abortController, state, conversation })
+  if (state.errorMessage !== undefined) throw new Error(state.errorMessage)
+  options.abortSignal?.throwIfAborted()
+  if (!state.hasResult) throw new Error("Claude run ended without a result")
 
   state.stats.durationMs = Date.now() - state.startTime
-  yield { type: "stats.updated", timestamp: Date.now(), data: snapshotStats(state.stats) }
+  yield { type: "stats.updated", timestamp: Date.now(), data: state.stats }
 
-  const outputSource = selectOutputSource(state, options.outputSchema !== undefined)
-  const parsedOutput = tryParseOutput<T>(outputSource, options.outputSchema, formatParseError)
-  if (!parsedOutput.ok) {
-    yield parsedOutput.event
-    run.reject(parsedOutput.error)
-    return
-  }
-
-  run.resolve(parsedOutput.output)
+  const output = selectOutputSource(state, { hasOutputSchema: options.outputSchema !== undefined })
+  return yield* parseTurnOutput(output, options.outputSchema)
 }
 
-function linkAbortController(signal?: AbortSignal): AbortController {
-  const abortController = new AbortController()
-  if (signal?.aborted) {
-    abortController.abort(signal.reason)
-    return abortController
+async function* streamClaudeQuery(
+  options: Pick<RunOptions, "messages" | "abortSignal" | "emitRawEvents">,
+  {
+    sdkOptions,
+    abortController,
+    state,
+    conversation,
+  }: {
+    sdkOptions: ClaudeOptions
+    abortController: AbortController
+    state: RunState
+    conversation: ClaudeConversation
+  },
+): AsyncGenerator<AgentEvent, void> {
+  const signal = options.abortSignal
+  const abort = () => abortController.abort(signal?.reason)
+  const prompt = renderMessages(options.messages)
+  let claudeQuery: ReturnType<typeof query> | undefined
+
+  signal?.throwIfAborted()
+  signal?.addEventListener("abort", abort, { once: true })
+  try {
+    claudeQuery = query({ prompt, options: sdkOptions })
+    for await (const message of claudeQuery) {
+      const reportsSessionId =
+        message.type === "result" || (message.type === "system" && message.subtype === "init")
+      if (reportsSessionId && message.session_id) conversation.id = message.session_id
+      if (options.emitRawEvents) yield createRawEvent(message)
+      yield* mapClaudeMessage(message, state)
+    }
+    claudeQuery = undefined
+  } finally {
+    signal?.removeEventListener("abort", abort)
+    if (state.cumulativeUsage) conversation.cumulativeUsage = state.cumulativeUsage
+    claudeQuery?.close()
   }
-
-  signal?.addEventListener("abort", () => abortController.abort(signal.reason), { once: true })
-  return abortController
-}
-
-function closeClaudeAgent(): Promise<void> {
-  return Promise.resolve()
 }

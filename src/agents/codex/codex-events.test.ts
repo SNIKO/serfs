@@ -15,7 +15,7 @@ function completedTurn(usage: Usage): ThreadEvent {
   return { type: "turn.completed", usage }
 }
 
-test("accumulates usage from completed turns", () => {
+test("reports the difference between consecutive thread usage totals", () => {
   const state = createRunState()
 
   const first = statsFrom(
@@ -30,16 +30,17 @@ test("accumulates usage from completed turns", () => {
       state,
     ),
   )
+  const resumed = createRunState(state.cumulativeUsage)
   const second = statsFrom(
     mapCodexEvent(
       completedTurn({
-        input_tokens: 60,
-        cached_input_tokens: 10,
+        input_tokens: 160,
+        cached_input_tokens: 50,
         cache_write_input_tokens: 0,
-        output_tokens: 15,
-        reasoning_output_tokens: 7,
+        output_tokens: 35,
+        reasoning_output_tokens: 12,
       }),
-      state,
+      resumed,
     ),
   )
 
@@ -50,9 +51,9 @@ test("accumulates usage from completed turns", () => {
     reasoningOutput: 5,
   })
   expect(second.tokens).toEqual({
-    totalInput: 160,
-    cachedInput: 50,
-    totalOutput: 35,
+    totalInput: 60,
+    cachedInput: 10,
+    totalOutput: 15,
     reasoningOutput: 7,
   })
 })

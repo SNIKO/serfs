@@ -67,4 +67,4 @@ export type {
   WebSearchAction,
   WebToolDetails,
 } from "./agents/index.ts"
-export { type Agent, createAgent } from "./agents/index.ts"
+export { type Agent, type AgentSession, createAgent } from "./agents/index.ts"

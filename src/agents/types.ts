@@ -95,7 +95,7 @@ export interface RunOptions<T = string> {
 }
 
 /**
- * Handle returned by `agent.run()`. Can be used in three ways:
+ * Handle returned by `agent.run()` or `session.send()`. Can be used in three ways:
  *
  * 1. **Await directly** for just the output:
  *    ```ts
@@ -127,6 +127,18 @@ export interface Agent {
   readonly provider: string
   readonly model: string
   run<T = string>(options: RunOptions<T>): RunHandle<T>
+  /** Opens a conversation. Provider resources are acquired on the first send. */
+  createSession(): AgentSession
+  /** Closes all open sessions, waits for active turns to settle, then releases provider resources. */
+  close(): Promise<void>
+}
+
+export interface AgentSession {
+  /** Sends this turn's new messages. Await the handle before sending another turn. */
+  send<T = string>(options: RunOptions<T>): RunHandle<T>
+  /** Settled turn counters and the latest reported context snapshot. */
+  readonly stats: AgentStats
+  /** Closes the session and waits for any active turn to settle without aborting it. */
   close(): Promise<void>
 }
 
@@ -135,18 +147,23 @@ export interface Agent {
 // ============================================
 
 export interface AgentStats {
+  /** Token counters for the turn, or summed counters in session.stats. */
   tokens: {
     totalInput?: number
     cachedInput?: number
     totalOutput?: number
     reasoningOutput?: number
   }
+  /** Snapshot of the latest reported context window. */
   context?: {
     contextSize?: number
     usedTokens?: number
   }
+  /** Tool call counter. */
   toolCalls?: number
+  /** Estimated USD cost counter, when reported by the provider. */
   costUsd?: number
+  /** Wall-clock duration counter in milliseconds. */
   durationMs?: number
 }
 

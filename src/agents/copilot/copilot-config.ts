@@ -5,7 +5,7 @@ import {
   type SessionConfig,
 } from "@github/copilot-sdk"
 
-import type { CopilotAgentConfig, McpServerConfig, RunOptions } from "../types.ts"
+import type { CopilotAgentConfig, McpServerConfig } from "../types.ts"
 
 const COPILOT_CLIENT_OPTION_KEYS = [
   "connection",
@@ -66,7 +66,6 @@ const COPILOT_SESSION_OPTION_KEYS = [
   "onAutoModeSwitchRequest",
   "hooks",
   "workingDirectory",
-  "streaming",
   "includeSubAgentStreamingEvents",
   "mcpOAuthTokenStorage",
   "mcpServers",
@@ -90,7 +89,6 @@ const COPILOT_SESSION_OPTION_KEYS = [
   "enableSkills",
   "onEvent",
   "createSessionFsProvider",
-  "sessionId",
   "cloud",
 ] satisfies (keyof SessionConfig)[]
 
@@ -106,10 +104,7 @@ export function buildCopilotClientOptions(config: CopilotAgentConfig): CopilotCl
   }
 }
 
-export function buildCopilotSessionOptions<T>(
-  config: CopilotAgentConfig,
-  options: RunOptions<T>,
-): SessionConfig {
+export function buildCopilotSessionOptions(config: CopilotAgentConfig): SessionConfig {
   const sessionOptions = buildProviderSessionOptions(config.copilotOptions)
 
   return {
@@ -118,7 +113,8 @@ export function buildCopilotSessionOptions<T>(
     reasoningEffort: config.effort ?? sessionOptions.reasoningEffort,
     onPermissionRequest: config.copilotOptions?.onPermissionRequest ?? approveAll,
     workingDirectory: config.cwd ?? sessionOptions.workingDirectory,
-    streaming: options.streaming ?? sessionOptions.streaming,
+    // The SDK fixes streaming at session creation. The adapter filters deltas per turn.
+    streaming: true,
     mcpServers: config.mcpServers
       ? translateMcpServers(config.mcpServers)
       : sessionOptions.mcpServers,

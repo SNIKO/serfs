@@ -51,6 +51,7 @@ test("accumulates usage events, including delegated calls and omitted counts", (
           inputTokens: 60,
           cacheReadTokens: 10,
           outputTokens: 15,
+          reasoningTokens: 2,
           initiator: "sub-agent",
         },
         "delegate-1",
@@ -70,14 +71,44 @@ test("accumulates usage events, including delegated calls and omitted counts", (
     totalInput: 160,
     cachedInput: 50,
     totalOutput: 35,
-    reasoningOutput: 5,
+    reasoningOutput: 7,
   })
   expect(omitted.tokens).toEqual({
     totalInput: 160,
     cachedInput: 50,
     totalOutput: 35,
-    reasoningOutput: 5,
+    reasoningOutput: 7,
   })
-  expect(first.costUsd).toBe(0.1)
-  expect(first.durationMs).toBe(10)
+  expect(first.costUsd).toBeUndefined()
+})
+
+test("suppresses message and reasoning deltas for non-streaming turns", () => {
+  const state = createRunState({ isStreaming: false })
+  const envelope = { id: "event", parentId: null, timestamp: "2026-07-12T00:00:00.000Z" }
+  const messageDelta = {
+    ...envelope,
+    ephemeral: true,
+    type: "assistant.message_delta",
+    data: { messageId: "msg", deltaContent: "partial" },
+  } satisfies SessionEvent
+  const reasoningDelta = {
+    ...envelope,
+    ephemeral: true,
+    type: "assistant.reasoning_delta",
+    data: { reasoningId: "reason", deltaContent: "thinking" },
+  } satisfies SessionEvent
+
+  expect(mapCopilotEvent(messageDelta, state)).toEqual([])
+  expect(mapCopilotEvent(reasoningDelta, state)).toEqual([])
+  expect(
+    mapCopilotEvent(
+      {
+        ...envelope,
+        type: "assistant.message",
+        data: { messageId: "msg", content: "full answer" },
+      },
+      state,
+    )[0]?.type,
+  ).toBe("message.completed")
+  expect(mapCopilotEvent(messageDelta, createRunState())[0]?.type).toBe("message.delta")
 })
