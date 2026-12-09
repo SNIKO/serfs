@@ -1,6 +1,6 @@
-import type { EventBus } from "../events/index.ts"
+import type { EventBus, JobEndEvent } from "../events/index.ts"
 import { jobDir as buildJobDir, loadState, saveState } from "../state/index.ts"
-import type { JobContext, JobState, JobStatus } from "./job.types.ts"
+import type { JobContext, JobState, RunState, RunStatus } from "./job.types.ts"
 import { buildJobContext } from "./job-context.ts"
 
 export interface RunJobArgs<TPayload> {
@@ -13,20 +13,75 @@ export interface RunJobArgs<TPayload> {
   run: (payload: TPayload, ctx: JobContext) => Promise<void>
 }
 
+interface JobRunOutcome {
+  status: RunStatus
+  error?: string
+}
+
 export async function runJob<TPayload>(args: RunJobArgs<TPayload>): Promise<void> {
-  const dir = buildJobDir(args.flowId, args.jobId)
-  const state = await initState(dir, args)
-  const runId = state.runs[state.runs.length - 1].runId
+  const jobDirectory = buildJobDir(args.flowId, args.jobId)
+  const { state, run } = await startJobRun(jobDirectory, args)
+  const outcome = await executeRun({ args, state, runId: run.runId })
+  const endedAt = Date.now()
+  run.status = outcome.status
+  run.endedAt = endedAt
+  state.status = outcome.status
+  state.endedAt = endedAt
+  if (outcome.error !== undefined) {
+    run.error = outcome.error
+    state.error = outcome.error
+  }
+  await saveState(jobDirectory, state)
+  emitJobEnd({ events: args.events, state, run, endedAt })
+}
+
+async function startJobRun<TPayload>(
+  jobDirectory: string,
+  args: RunJobArgs<TPayload>,
+): Promise<{ state: JobState; run: RunState }> {
+  const previousState = await loadState(jobDirectory)
+  const run: RunState = {
+    runId: previousState?.runs.length ?? 0,
+    status: "running",
+    startedAt: Date.now(),
+    steps: [],
+  }
+  const state = createRunningJob({ args, previousState, run })
+  await saveState(jobDirectory, state)
 
   args.events.emit({
     type: "job.start",
     flowId: args.flowId,
     jobId: args.jobId,
-    runId,
+    runId: run.runId,
     at: Date.now(),
   })
+  return { state, run }
+}
 
-  const ctx = buildJobContext({
+function createRunningJob<TPayload>(options: {
+  args: RunJobArgs<TPayload>
+  previousState: JobState | null
+  run: RunState
+}): JobState {
+  const { args, previousState, run } = options
+  const previousRuns = previousState?.runs ?? []
+  return {
+    jobId: args.jobId,
+    flowId: args.flowId,
+    status: "running",
+    startedAt: previousState?.startedAt ?? run.startedAt,
+    runs: [...previousRuns, run],
+  }
+}
+
+async function executeRun<TPayload>(options: {
+  args: RunJobArgs<TPayload>
+  state: JobState
+  runId: number
+}): Promise<JobRunOutcome> {
+  const { args, state, runId } = options
+  const context = buildJobContext({
     flowId: args.flowId,
     jobId: args.jobId,
     runId,
@@ -35,52 +90,31 @@ export async function runJob<TPayload>(args: RunJobArgs<TPayload>): Promise<void
     signal: args.signal,
     events: args.events,
   })
-
-  const { status, error } = await executeRun(args, ctx)
-  state.status = status
-  if (error !== undefined) state.error = error
-  state.endedAt = Date.now()
-  state.runs[state.runs.length - 1].endedAt = state.endedAt
-  await saveState(dir, state)
-
-  args.events.emit({
-    type: "job.end",
-    flowId: args.flowId,
-    jobId: args.jobId,
-    runId,
-    at: state.endedAt,
-    status,
-    error,
-  })
-}
-
-async function initState<TPayload>(dir: string, args: RunJobArgs<TPayload>): Promise<JobState> {
-  const existing = await loadState(dir)
-  const nextRunId = existing ? existing.runs.length : 0
-  const state: JobState = existing ?? {
-    jobId: args.jobId,
-    flowId: args.flowId,
-    status: "running",
-    startedAt: Date.now(),
-    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
-    runs: [],
-  }
-  state.status = "running"
-  state.runs.push({ runId: nextRunId, startedAt: Date.now(), steps: [] })
-  await saveState(dir, state)
-  return state
-}
-
-async function executeRun<TPayload>(
-  args: RunJobArgs<TPayload>,
-  ctx: JobContext,
-): Promise<{ status: JobStatus; error?: string }> {
   try {
-    await args.run(args.payload, ctx)
+    await args.run(args.payload, context)
     return { status: "done" }
   } catch (err) {
     const status = args.signal.aborted ? "stopped" : "failed"
     const error = err instanceof Error ? err.message : String(err)
     return { status, error }
   }
+}
+
+function emitJobEnd(options: {
+  events: EventBus
+  state: JobState
+  run: RunState
+  endedAt: number
+}): void {
+  const { events, state, run, endedAt } = options
+  const event: JobEndEvent = {
+    type: "job.end",
+    flowId: state.flowId,
+    jobId: state.jobId,
+    runId: run.runId,
+    at: endedAt,
+    status: run.status,
+  }
+  if (run.error !== undefined) event.error = run.error
+  events.emit(event)
 }

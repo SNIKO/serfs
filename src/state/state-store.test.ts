@@ -19,7 +19,6 @@ const sample: JobState = {
   flowId: "incidents",
   status: "running",
   startedAt: 1,
-  totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
   runs: [],
 }
 

@@ -1,5 +1,5 @@
 import type { EventBus } from "../events/index.ts"
-import { runAgentStep, runCodeStep } from "../steps/index.ts"
+import { runAgentStep, runCodeStep, type StepScope } from "../steps/index.ts"
 import type { AgentStepOptions, JobContext, JobState } from "./job.types.ts"
 
 export interface BuildJobContextArgs {
@@ -13,6 +13,16 @@ export interface BuildJobContextArgs {
 }
 
 export function buildJobContext(args: BuildJobContextArgs): JobContext {
+  const scope: StepScope = {
+    state: args.state,
+    flowId: args.flowId,
+    jobId: args.jobId,
+    runId: args.runId,
+    workspaceDir: args.workspaceDir,
+    events: args.events,
+    signal: args.signal,
+  }
+
   return {
     jobId: args.jobId,
     flowId: args.flowId,
@@ -21,31 +31,16 @@ export function buildJobContext(args: BuildJobContextArgs): JobContext {
     history: args.state,
 
     step(name, fn) {
-      return runCodeStep({
-        name,
-        fn,
-        state: args.state,
-        flowId: args.flowId,
-        jobId: args.jobId,
-        runId: args.runId,
-        events: args.events,
-        signal: args.signal,
-      })
+      return runCodeStep({ scope, name, fn })
     },
 
     agent<T = string>(template: string, options: AgentStepOptions<T>) {
       return runAgentStep<T>({
-        name: options.stepId ?? "agent",
+        scope,
+        name: options.stepId,
         template,
         vars: options.vars ?? {},
         options,
-        state: args.state,
-        flowId: args.flowId,
-        jobId: args.jobId,
-        runId: args.runId,
-        workspaceDir: args.workspaceDir,
-        events: args.events,
-        signal: args.signal,
       })
     },
   }

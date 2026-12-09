@@ -3,8 +3,14 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createEventBus } from "../events/index.ts"
-import { jobDir, loadState, setHomeDirForTest } from "../state/index.ts"
-import type { JobContext } from "./job.types.ts"
+import {
+  jobDir,
+  loadState,
+  recoverInterruptedJobs,
+  saveState,
+  setHomeDirForTest,
+} from "../state/index.ts"
+import type { JobContext, JobState } from "./job.types.ts"
 import { runJob } from "./job-runner.ts"
 
 let dir: string
@@ -41,7 +47,7 @@ test("happy path: status done, runs[0] has expected steps, persists state", asyn
   const state = await loadState(jobDir("f", "j", dir))
   expect(state?.status).toBe("done")
   expect(state?.runs).toHaveLength(1)
-  expect(state?.runs[0].steps.map((s) => s.name)).toEqual(["a", "b"])
+  expect(state?.runs[0]?.steps.map((step) => step.name)).toEqual(["a", "b"])
 })
 
 test("throwing run() ends job failed", async () => {
@@ -123,7 +129,44 @@ test("second run on existing state appends a new RunState (id increments)", asyn
 
   const state = await loadState(jobDir("f", "j", dir))
   expect(state?.runs).toHaveLength(2)
-  expect(state?.runs[1].runId).toBe(1)
+  expect(state?.runs[1]?.runId).toBe(1)
+})
+
+test("a successful retry clears job interruption details and keeps them in run history", async () => {
+  const path = jobDir("f", "j", dir)
+  await saveState(path, {
+    flowId: "f",
+    jobId: "j",
+    startedAt: 1,
+    status: "running",
+    runs: [{ runId: 0, status: "running", startedAt: 1, steps: [] }],
+  })
+  await recoverInterruptedJobs("f", dir)
+  const interrupted = (await loadState(path))?.runs[0]
+  expect(interrupted?.error).toContain("Interrupted")
+
+  const snapshots: JobState[] = []
+  await runJob({
+    flowId: "f",
+    jobId: "j",
+    payload: {},
+    workspaceDir: dir,
+    events: createEventBus(),
+    signal: new AbortController().signal,
+    run: async () => {
+      const running = await loadState(path)
+      if (running) snapshots.push(running)
+    },
+  })
+
+  const state = await loadState(path)
+  expect(snapshots[0]?.status).toBe("running")
+  expect(snapshots[0]?.error).toBeUndefined()
+  expect(snapshots[0]?.endedAt).toBeUndefined()
+  expect(state?.status).toBe("done")
+  expect(state?.error).toBeUndefined()
+  expect(state?.runs[0]).toEqual(interrupted)
+  expect(state?.runs[1]?.status).toBe("done")
 })
 
 test("job.start is emitted before job.end", async () => {
@@ -147,7 +190,7 @@ test("job.start is emitted before job.end", async () => {
 
 test("failed job captures error message in state and job.end event", async () => {
   const bus = createEventBus()
-  const endEvents: { status: string; error?: string }[] = []
+  const endEvents: { status: string; error: string | undefined }[] = []
   bus.on("job.end", (e) => {
     if (e.type === "job.end") endEvents.push({ status: e.status, error: e.error })
   })
@@ -166,5 +209,5 @@ test("failed job captures error message in state and job.end event", async () =>
 
   const state = await loadState(jobDir("f", "j", dir))
   expect(state?.error).toBe("nope")
-  expect(endEvents[0].error).toBe("nope")
+  expect(endEvents[0]?.error).toBe("nope")
 })

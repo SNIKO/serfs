@@ -24,8 +24,7 @@ function fixture(): JobState {
     flowId: "f",
     status: "running",
     startedAt: 0,
-    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
-    runs: [{ runId: 0, startedAt: 0, steps: [] }],
+    runs: [{ runId: 0, status: "running", startedAt: 0, steps: [] }],
   }
 }
 
@@ -39,12 +38,15 @@ test("happy path: emits step.start, runs fn, emits step.end status=done, persist
   await runCodeStep({
     name: "send",
     fn,
-    state,
-    flowId: "f",
-    jobId: "j",
-    runId: 0,
-    events: bus,
-    signal: new AbortController().signal,
+    scope: {
+      workspaceDir: dir,
+      state,
+      flowId: "f",
+      jobId: "j",
+      runId: 0,
+      events: bus,
+      signal: new AbortController().signal,
+    },
   })
 
   expect(fn).toHaveBeenCalled()
@@ -60,12 +62,15 @@ test("fn throws: step ends failed and the error propagates", async () => {
     runCodeStep({
       name: "send",
       fn: () => Promise.reject(new Error("kaboom")),
-      state,
-      flowId: "f",
-      jobId: "j",
-      runId: 0,
-      events: bus,
-      signal: new AbortController().signal,
+      scope: {
+        workspaceDir: dir,
+        state,
+        flowId: "f",
+        jobId: "j",
+        runId: 0,
+        events: bus,
+        signal: new AbortController().signal,
+      },
     }),
   ).rejects.toThrow("kaboom")
 
@@ -84,12 +89,15 @@ test("aborts before running fn when signal already aborted", async () => {
     runCodeStep({
       name: "x",
       fn,
-      state,
-      flowId: "f",
-      jobId: "j",
-      runId: 0,
-      events: bus,
-      signal: ctrl.signal,
+      scope: {
+        workspaceDir: dir,
+        state,
+        flowId: "f",
+        jobId: "j",
+        runId: 0,
+        events: bus,
+        signal: ctrl.signal,
+      },
     }),
   ).rejects.toThrow(/abort/i)
 
@@ -109,12 +117,15 @@ test("fn throws: step.end event carries failed status and error message", async 
     runCodeStep({
       name: "send",
       fn: () => Promise.reject(new Error("kaboom")),
-      state,
-      flowId: "f",
-      jobId: "j",
-      runId: 0,
-      events: bus,
-      signal: new AbortController().signal,
+      scope: {
+        workspaceDir: dir,
+        state,
+        flowId: "f",
+        jobId: "j",
+        runId: 0,
+        events: bus,
+        signal: new AbortController().signal,
+      },
     }),
   ).rejects.toThrow("kaboom")
 
@@ -134,12 +145,15 @@ test("abort: step state is persisted to disk as failed before throwing", async (
     runCodeStep({
       name: "x",
       fn,
-      state,
-      flowId: "f",
-      jobId: "j",
-      runId: 0,
-      events: bus,
-      signal: ctrl.signal,
+      scope: {
+        workspaceDir: dir,
+        state,
+        flowId: "f",
+        jobId: "j",
+        runId: 0,
+        events: bus,
+        signal: ctrl.signal,
+      },
     }),
   ).rejects.toThrow()
 

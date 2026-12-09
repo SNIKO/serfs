@@ -144,10 +144,16 @@ Returns persisted job states for a flow, newest first.
     "flowId": "invoice-processor",
     "status": "running",
     "startedAt": 1718000001000,
-    "totals": { "tokens": { "input": 1204, "output": 847 }, "costUsd": 0.0012 }
+    "totals": {
+      "tokens": { "totalInput": 1204, "cachedInput": 300, "totalOutput": 847 },
+      "toolCalls": 3,
+      "costUsd": 0.0012
+    }
   }
 ]
 ```
+
+`totals` is not stored. The server sums it from every agent turn in the job, across all runs. `costUsd` is omitted when no turn reports a cost.
 
 The Jobs View fetches this with `status=queued,running` for the live grid, and re-fetches with `status=done,failed,stopped&limit=10` when the user expands the completed-jobs filter.
 
@@ -155,7 +161,7 @@ The Jobs View fetches this with `status=queued,running` for the live grid, and r
 
 #### `GET /api/flows/:flowId/jobs/:jobId`
 
-Returns the full persisted state for a single job, including all runs and steps.
+Returns the persisted state for a single job, including all runs, steps, agent sessions and turns, plus a computed `totals` field.
 
 **Response `200`:**
 ```json
@@ -165,27 +171,50 @@ Returns the full persisted state for a single job, including all runs and steps.
   "status": "done",
   "startedAt": 1718000001000,
   "endedAt": 1718000060000,
-  "error": null,
-  "totals": { "tokens": { "input": 1204, "output": 847 }, "costUsd": 0.0012 },
+  "totals": {
+    "tokens": { "totalInput": 1204, "cachedInput": 300, "totalOutput": 847 },
+    "toolCalls": 3,
+    "costUsd": 0.0012
+  },
   "runs": [
     {
       "runId": 0,
+      "status": "done",
       "startedAt": 1718000001000,
       "endedAt": 1718000060000,
       "steps": [
         {
+          "name": "fetch-invoice",
+          "kind": "code",
+          "status": "done",
+          "startedAt": 1718000001000,
+          "endedAt": 1718000002000
+        },
+        {
           "name": "analyze",
+          "kind": "agent",
           "status": "done",
           "startedAt": 1718000002000,
           "endedAt": 1718000059000,
-          "agent": {
-            "provider": "anthropic",
-            "model": "claude-opus-4-5",
-            "tokens": { "input": 1204, "output": 847 },
-            "costUsd": 0.0012,
-            "toolCalls": 3,
-            "logPath": "..."
-          }
+          "sessions": [
+            {
+              "role": "agent",
+              "provider": "anthropic",
+              "model": "claude-opus-4-5",
+              "logPath": "...",
+              "turns": [
+                {
+                  "turn": 1,
+                  "status": "done",
+                  "startedAt": 1718000002000,
+                  "endedAt": 1718000059000,
+                  "tokens": { "totalInput": 1204, "cachedInput": 300, "totalOutput": 847 },
+                  "toolCalls": 3,
+                  "costUsd": 0.0012
+                }
+              ]
+            }
+          ]
         }
       ]
     }
@@ -193,23 +222,25 @@ Returns the full persisted state for a single job, including all runs and steps.
 }
 ```
 
+Usage is stored only on turns. `totals` is not stored; the server sums it from every turn in the job, across all runs, as in the job list. To get a session's usage, sum its `turns`. To get a step's usage, sum its sessions.
+
 **Response `404`:** Job state file does not exist on disk.
 
 Used by the Job Detail View on initial load.
 
 ---
 
-#### `GET /api/flows/:flowId/jobs/:jobId/runs/:runId/steps/:step/log`
+#### `GET /api/flows/:flowId/jobs/:jobId/runs/:runId/steps/:step/sessions/:role/log`
 
-Returns the raw agent event log for one step as NDJSON (one `AgentEvent` JSON object per line).
+Returns one agent session log as NDJSON. URL-encode the step ID and session role separately when building the request path.
 
 ```
 Content-Type: application/x-ndjson
 ```
 
-Each line is an `AgentEvent` — the same type that appears as the inner `.event` of `agent.event` SSE envelopes. The client feeds these through the same handler used for live SSE events to reconstruct the agent event log for a completed or in-progress step.
+Each line is an `AgentLogEntry` with type `turn.input`, `turn.event`, or `turn.output`. To replay agent events, pass the `.event` field from each `turn.event` entry to the handler for live agent events.
 
-**Response `404`:** Step has no agent, or log file does not exist yet.
+**Response `404`** if the step, session role, or log file is missing, or a step or role path segment is malformed.
 
 This is the replay mechanism for the Agent Event Log in the Job Detail View. For a running step, the client calls this once on load, replays the logged events, then picks up live events from the SSE buffer.
 

@@ -3,30 +3,71 @@ import type { AgentConfig } from "../agents/index.ts"
 
 export type JobStatus = "queued" | "running" | "done" | "failed" | "stopped"
 
+export type RunStatus = "running" | "done" | "failed" | "stopped"
+
 export type StepStatus = "pending" | "running" | "done" | "failed"
 
-export interface AgentState {
-  provider: string
-  model: string
-  tokens: { totalInput: number; cachedInput: number; totalOutput: number }
-  costUsd?: number
-  toolCalls: number
-  logPath: string
+export type TurnStatus = "running" | "done" | "failed"
+
+export interface TokenUsage {
+  totalInput: number
+  cachedInput: number
+  totalOutput: number
 }
 
-export interface StepState {
+export interface AgentUsage {
+  tokens: TokenUsage
+  costUsd?: number
+  toolCalls: number
+}
+
+/**
+ * One `send()` to an agent session. Usage counts this turn only. Turns are the only place usage
+ * is stored; sum them for session, step or job usage (see `summarizeJobUsage`).
+ */
+export interface AgentTurnState extends AgentUsage {
+  turn: number
+  status: TurnStatus
+  startedAt: number
+  endedAt?: number
+  error?: string
+}
+
+/** One provider conversation within a step. */
+export interface AgentSessionState {
+  /** Names the session within its step, e.g. "agent", "worker" or "reviewer". */
+  role: string
+  provider: string
+  model: string
+  logPath: string
+  turns: AgentTurnState[]
+}
+
+interface StepStateBase {
   name: string
   status: StepStatus
   startedAt?: number
   endedAt?: number
   error?: string
-  agent?: AgentState
 }
+
+export interface CodeStepState extends StepStateBase {
+  kind: "code"
+}
+
+export interface AgentStepState extends StepStateBase {
+  kind: "agent"
+  sessions: AgentSessionState[]
+}
+
+export type StepState = CodeStepState | AgentStepState
 
 export interface RunState {
   runId: number
+  status: RunStatus
   startedAt: number
   endedAt?: number
+  error?: string
   steps: StepState[]
 }
 
@@ -37,15 +78,12 @@ export interface JobState {
   startedAt: number
   endedAt?: number
   error?: string
-  totals: {
-    tokens: { totalInput: number; cachedInput: number; totalOutput: number }
-    costUsd?: number
-  }
   runs: RunState[]
 }
 
-export type AgentStepOptions<T> = {
-  stepId?: string
+export interface AgentStepOptions<T> {
+  /** Identifies the agent step within the current run. Must be unique among its steps. */
+  stepId: string
   agent: AgentConfig
   schema?: z.ZodSchema<T>
   vars?: Record<string, string>
