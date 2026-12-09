@@ -1,0 +1,29 @@
+diff --git a/src/logging/agent-log.ts b/src/logging/agent-log.ts
+index d87fa84..2bdae1a 100644
+--- a/src/logging/agent-log.ts
++++ b/src/logging/agent-log.ts
+@@ -1,10 +1,10 @@
+ import { createWriteStream, type WriteStream } from "node:fs"
+ import { mkdir } from "node:fs/promises"
+ import { dirname } from "node:path"
+-import type { AgentEvent } from "../agents/index.ts"
++import type { AgentLogEntry } from "./agent-log.types.ts"
+ 
+ export interface AgentLog {
+-  write(event: AgentEvent): Promise<void>
++  write(entry: AgentLogEntry): Promise<void>
+   close(): Promise<void>
+ }
+ 
+@@ -14,9 +14,9 @@ export async function createAgentLog(filePath: string): Promise<AgentLog> {
+   let closed = false
+ 
+   return {
+-    async write(event) {
++    async write(entry) {
+       if (closed) return
+-      const line = `${JSON.stringify(event)}\n`
++      const line = `${JSON.stringify(entry)}\n`
+       await new Promise<void>((resolve) => {
+         stream.write(line, (err) => {
+           if (err) {

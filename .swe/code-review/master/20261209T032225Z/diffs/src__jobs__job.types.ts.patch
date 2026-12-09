@@ -1,0 +1,88 @@
+diff --git a/src/jobs/job.types.ts b/src/jobs/job.types.ts
+index a0e892f..6a6b874 100644
+--- a/src/jobs/job.types.ts
++++ b/src/jobs/job.types.ts
+@@ -3,30 +3,68 @@ import type { AgentConfig } from "../agents/index.ts"
+ 
+ export type JobStatus = "queued" | "running" | "done" | "failed" | "stopped"
+ 
++export type RunStatus = "running" | "done" | "failed" | "stopped"
++
+ export type StepStatus = "pending" | "running" | "done" | "failed"
+ 
+-export interface AgentState {
+-  provider: string
+-  model: string
+-  tokens: { totalInput: number; cachedInput: number; totalOutput: number }
++export type TurnStatus = "running" | "done" | "failed"
++
++export interface TokenUsage {
++  totalInput: number
++  cachedInput: number
++  totalOutput: number
++}
++
++export interface AgentUsage {
++  tokens: TokenUsage
+   costUsd?: number
+   toolCalls: number
++}
++
++/** One `send()` to an agent session. Usage counts this turn only. */
++export interface AgentTurnState extends AgentUsage {
++  turn: number
++  status: TurnStatus
++  startedAt: number
++  endedAt?: number
++  error?: string
++}
++
++/** One provider conversation within a step. Usage is the sum of its turns. */
++export interface AgentSessionState extends AgentUsage {
++  /** Names the session within its step, e.g. "agent", "worker" or "reviewer". */
++  role: string
++  provider: string
++  model: string
+   logPath: string
++  turns: AgentTurnState[]
+ }
+ 
+-export interface StepState {
++interface StepStateBase {
+   name: string
+   status: StepStatus
+   startedAt?: number
+   endedAt?: number
+   error?: string
+-  agent?: AgentState
+ }
+ 
++export interface CodeStepState extends StepStateBase {
++  kind: "code"
++}
++
++export interface AgentStepState extends StepStateBase {
++  kind: "agent"
++  sessions: AgentSessionState[]
++}
++
++export type StepState = CodeStepState | AgentStepState
++
+ export interface RunState {
+   runId: number
++  status: RunStatus
+   startedAt: number
+   endedAt?: number
++  error?: string
+   steps: StepState[]
+ }
+ 
+@@ -38,7 +76,7 @@ export interface JobState {
+   endedAt?: number
+   error?: string
+   totals: {
+-    tokens: { totalInput: number; cachedInput: number; totalOutput: number }
++    tokens: TokenUsage
+     costUsd?: number
+   }
+   runs: RunState[]

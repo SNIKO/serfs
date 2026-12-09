@@ -1,0 +1,8 @@
+diff --git a/src/steps/index.ts b/src/steps/index.ts
+index 3579c4f..f1dd867 100644
+--- a/src/steps/index.ts
++++ b/src/steps/index.ts
+@@ -1,2 +1,3 @@
+ export { runAgentStep } from "./agent-step.ts"
+ export { runCodeStep } from "./code-step.ts"
++export type { StepScope } from "./step-run.ts"

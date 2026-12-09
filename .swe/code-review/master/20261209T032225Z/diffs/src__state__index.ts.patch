@@ -1,0 +1,10 @@
+diff --git a/src/state/index.ts b/src/state/index.ts
+index ab01c35..db4c610 100644
+--- a/src/state/index.ts
++++ b/src/state/index.ts
+@@ -8,4 +8,5 @@ export {
+   runLogsDir,
+   setHomeDirForTest,
+ } from "./state-paths.ts"
++export { markInterrupted, recoverInterruptedJobs } from "./state-recovery.ts"
+ export { loadState, saveState } from "./state-store.ts"

@@ -1,0 +1,15 @@
+diff --git a/src/events/event.types.ts b/src/events/event.types.ts
+index a83b51e..c475660 100644
+--- a/src/events/event.types.ts
++++ b/src/events/event.types.ts
+@@ -60,6 +60,10 @@ export interface AgentEventEnvelope {
+   jobId: string
+   runId: number
+   step: string
++  /** The agent session within the step, e.g. "agent", "worker" or "reviewer". */
++  role: string
++  /** 1-based turn number within the session. */
++  turn: number
+   provider: string
+   model: string
+   event: AgentEvent

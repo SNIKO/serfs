@@ -1,0 +1,134 @@
+diff --git a/src/steps/step-session.ts b/src/steps/step-session.ts
+new file mode 100644
+index 0000000..b89e98e
+--- /dev/null
++++ b/src/steps/step-session.ts
+@@ -0,0 +1,128 @@
++import type { z } from "zod"
++import type {
++  Agent,
++  AgentConfig,
++  AgentEvent,
++  AgentSession,
++  Message,
++  RunOptions,
++} from "../agents/index.ts"
++import { createAgent } from "../agents/index.ts"
++import type { AgentSessionState, AgentStepState, AgentTurnState } from "../jobs/job.types.ts"
++import { type AgentLog, createAgentLog } from "../logging/index.ts"
++import { agentLogPath } from "../state/index.ts"
++import { addSession, applyTurnStats, finalizeTurn, startTurn } from "./step-record.ts"
++import { errorMessage, type StepScope, saveScopeState } from "./step-run.ts"
++
++/** A recorded agent conversation inside an agent step. Each `send()` is one turn. */
++export interface StepSession {
++  send<T = string>(prompt: string, schema?: z.ZodSchema<T>): Promise<T>
++  /** Releases the agent. Call once, after the last turn settles. */
++  close(): Promise<void>
++}
++
++export interface OpenStepSessionArgs {
++  scope: StepScope
++  step: AgentStepState
++  role: string
++  agent: AgentConfig
++  /** "one-shot" runs a single `agent.run()`; "session" keeps one provider conversation across turns. */
++  mode: "one-shot" | "session"
++}
++
++interface Conversation {
++  send: AgentSession["send"]
++}
++
++interface TurnRecord {
++  scope: StepScope
++  step: AgentStepState
++  session: AgentSessionState
++  turn: AgentTurnState
++  log: AgentLog
++}
++
++export async function openStepSession(args: OpenStepSessionArgs): Promise<StepSession> {
++  const { scope, step, role, agent: config } = args
++  const logPath = agentLogPath(scope.flowId, scope.jobId, scope.runId, step.name, role)
++  const session = addSession(step, {
++    role,
++    provider: config.provider,
++    model: config.model,
++    logPath,
++  })
++  const agent = createAgent({ ...config, cwd: config.cwd ?? scope.workspaceDir })
++  const log = await createAgentLog(logPath)
++  const conversation = openConversation(agent, args.mode)
++
++  return {
++    async send<T = string>(prompt: string, schema?: z.ZodSchema<T>): Promise<T> {
++      const turn = startTurn(session, Date.now())
++      await saveScopeState(scope)
++      const record = { scope, step, session, turn, log }
++      try {
++        const output = await runTurn(record, conversation, { prompt, schema })
++        finalizeTurn(turn, { status: "done", endedAt: Date.now() })
++        return output
++      } catch (err) {
++        finalizeTurn(turn, { status: "failed", endedAt: Date.now(), error: errorMessage(err) })
++        throw err
++      } finally {
++        await saveScopeState(scope)
++      }
++    },
++
++    async close() {
++      try {
++        await agent.close()
++      } finally {
++        await log.close()
++      }
++    },
++  }
++}
++
++function openConversation(agent: Agent, mode: OpenStepSessionArgs["mode"]): Conversation {
++  if (mode === "session") return agent.createSession()
++  return { send: (options) => agent.run(options) }
++}
++
++async function runTurn<T>(
++  record: TurnRecord,
++  conversation: Conversation,
++  input: { prompt: string; schema: z.ZodSchema<T> | undefined },
++): Promise<T> {
++  const { scope, turn, log } = record
++  const messages: Message[] = [{ role: "user", content: input.prompt }]
++  await log.write({ type: "turn.input", turn: turn.turn, timestamp: turn.startedAt, messages })
++
++  const options: RunOptions<T> = { messages, abortSignal: scope.signal }
++  if (input.schema) options.outputSchema = input.schema
++  const handle = conversation.send(options)
++  for await (const event of handle) {
++    await log.write({ type: "turn.event", turn: turn.turn, event })
++    emitAgentEvent(record, event)
++    if (event.type === "stats.updated")
++      applyTurnStats(scope.state, record.session, turn, event.data)
++  }
++
++  const output = await handle.output
++  await log.write({ type: "turn.output", turn: turn.turn, timestamp: Date.now(), output })
++  return output
++}
++
++function emitAgentEvent(record: TurnRecord, event: AgentEvent): void {
++  const { scope, step, session, turn } = record
++  scope.events.emit({
++    type: "agent.event",
++    flowId: scope.flowId,
++    jobId: scope.jobId,
++    runId: scope.runId,
++    step: step.name,
++    role: session.role,
++    turn: turn.turn,
++    provider: session.provider,
++    model: session.model,
++    event,
++  })
++}

@@ -1,0 +1,10 @@
+# Shared context
+
+- Scope: uncommitted changes against HEAD 6ad18f0ebc20e30345c8155e93ebdcee2ae85367 on master, including untracked files. No staged changes. Working tree captured in diffs.
+- Record: first run, branch identity master. No matching prior review, scoped ticket or PR.
+- Intent: .changeset/step-session-state.md introduces agent step roles and turns with separate logs, per-turn and aggregate usage, per-run status and error, and first-start recovery of jobs interrupted by a previous process. No controlling SWE spec found. Existing API_DESIGN.md documents the affected dashboard contracts. Research covers the baseline provider session APIs, not implementation acceptance criteria.
+- Repository: Bun with TypeScript, Biome and Changesets. Read AGENTS.md and .agents/code-review.rules.md. Repository de-emphasizes compatibility and skips security, performance and local scripts.
+- Tier: Comprehensive due to persistence/recovery, public schema and route changes, and cross-module lifecycle changes. Agents: bugs and regression, spec compliance, design, code quality, documentation, release. Coordinator verifies candidates against the captured scope.
+- Scout cross-checked the file inventory, recent history, upstream research and assignment relevance. The historical provider-session spec referenced by research is unavailable and does not govern the working patch.
+- Verification: TypeScript application and build configurations passed no-emit checks. 60 focused Bun tests passed. Full Windows suite on the working tree was 132 passed / 7 failed. The same seven failures occurred on an archived HEAD, where two additional old log-path tests failed. Biome on 28 changed TypeScript files reported two non-blocking warnings. Full-src Biome formatting reports CRLF on unchanged files.
+- Isolated coordinator checks reproduced transformed output serialization failure, shared logs for default-named steps, rejected recovery persisting after a state repair, a stale interruption error after successful rerun, polling after stop resolves, and live state marked failed by a second runtime. Provider I/O was stubbed for the agent output checks.
