@@ -117,6 +117,27 @@ function modelUsage(overrides: Partial<ModelUsage> = {}): ModelUsage {
   }
 }
 
+test("subtracts the prior turn's cumulative usage and reports raw counters after a reset", () => {
+  const first = createRunState()
+  mapClaudeMessage(successResult(), first)
+  const second = createRunState([], first.cumulativeUsage)
+  mapClaudeMessage(
+    successResult({
+      total_cost_usd: 0.75,
+      modelUsage: { model: modelUsage({ inputTokens: 15, outputTokens: 24 }) },
+    }),
+    second,
+  )
+  expect(second.stats.tokens).toEqual({ totalInput: 5, cachedInput: 0, totalOutput: 4 })
+  expect(second.stats.costUsd).toBe(0.25)
+  expect(second.stats.context).toEqual({ contextSize: 200000 })
+
+  const reset = createRunState([], second.cumulativeUsage)
+  mapClaudeMessage(successResult({ total_cost_usd: 1 }), reset)
+  expect(reset.stats.tokens).toEqual({ totalInput: 80, cachedInput: 30, totalOutput: 20 })
+  expect(reset.stats.costUsd).toBe(1)
+})
+
 function successResult(overrides: Partial<SDKResultSuccess> = {}): SDKResultMessage {
   return {
     type: "result",
@@ -189,7 +210,7 @@ test("maps assistant text to message.completed and keeps the result as output", 
     messageId: "msg_1",
     content: "hi",
   })
-  expect(selectOutputSource(state, false)).toBe("final answer")
+  expect(selectOutputSource(state, { hasOutputSchema: false })).toBe("final answer")
 })
 
 test("falls back to the last assistant text when the result text is empty", () => {
@@ -202,7 +223,7 @@ test("falls back to the last assistant text when the result text is empty", () =
     state,
   )
 
-  expect(selectOutputSource(state, false)).toBe("fallback")
+  expect(selectOutputSource(state, { hasOutputSchema: false })).toBe("fallback")
 })
 
 test("maps streaming text and thinking deltas using the message_start id", () => {
@@ -428,8 +449,8 @@ test("prefers structured_output over the result text when a schema is set", () =
   const state = createRunState()
   mapAll([successResult({ result: "text", structured_output: { ok: true } })], state)
 
-  expect(selectOutputSource(state, true)).toBe('{"ok":true}')
-  expect(selectOutputSource(state, false)).toBe("text")
+  expect(selectOutputSource(state, { hasOutputSchema: true })).toBe('{"ok":true}')
+  expect(selectOutputSource(state, { hasOutputSchema: false })).toBe("text")
 })
 
 function assistantMessageBody(): SDKAssistantMessage["message"] {
@@ -473,6 +494,6 @@ test("uses the last result when a background subagent triggers a second turn", (
     state,
   )
 
-  expect(selectOutputSource(state, false)).toBe("subagent said hi")
+  expect(selectOutputSource(state, { hasOutputSchema: false })).toBe("subagent said hi")
   expect(state.stats.costUsd).toBe(0.2)
 })

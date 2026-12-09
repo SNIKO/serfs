@@ -1,111 +1,53 @@
-import { Codex, type TurnOptions as CodexTurnOptions } from "@openai/codex-sdk"
-
-import { renderMessages, runWithEvents, tryParseOutput } from "../agent.ts"
-import type { Agent, AgentEvent, CodexAgentConfig, RunHandle, RunOptions } from "../types.ts"
+import { Codex, type Thread } from "@openai/codex-sdk"
+import { parseTurnOutput, renderMessages, type UsageCounters } from "../agent.ts"
+import { createSessionAgent } from "../agent-session.ts"
+import type { Agent, AgentEvent, CodexAgentConfig, RunOptions } from "../types.ts"
 import { buildCodexOptions, buildCodexThreadOptions } from "./codex-config.ts"
-import {
-  createErrorEvent,
-  createRawEvent,
-  createRunError,
-  createRunState,
-  formatParseError,
-  getErrorCode,
-  mapCodexEvent,
-  type RunState,
-} from "./codex-events.ts"
+import { createRawEvent, createRunState, mapCodexEvent } from "./codex-events.ts"
 
-interface CodexRunContext {
-  codexClient: Codex
-  config: CodexAgentConfig
+interface CodexConversation {
+  thread: Thread
+  cumulativeUsage?: UsageCounters
 }
 
 export function createCodexAgent(config: CodexAgentConfig): Agent {
-  const codexClient = new Codex(buildCodexOptions(config))
+  const client = new Codex(buildCodexOptions(config))
+  const threadOptions = buildCodexThreadOptions(config)
 
-  return {
+  return createSessionAgent({
     provider: config.provider,
     model: config.model,
-    run: (options) => runCodexAgent(options, { codexClient, config }),
-    close: closeCodexAgent,
-  }
+    createDriver() {
+      const conversation = { thread: client.startThread(threadOptions) }
+      return { turn: (options) => runCodexTurn(conversation, options) }
+    },
+  })
 }
 
-function runCodexAgent<T = string>(options: RunOptions<T>, context: CodexRunContext): RunHandle<T> {
-  const state = createRunState()
-  const { promise, resolve, reject } = Promise.withResolvers<T>()
-  const events = streamCodexThreadEvents(options, state, context, resolve, reject)
-
-  return runWithEvents(events, promise, reject)
-}
-
-async function* streamCodexThreadEvents<T>(
+async function* runCodexTurn<T>(
+  conversation: CodexConversation,
   options: RunOptions<T>,
-  state: RunState,
-  context: CodexRunContext,
-  resolve: (output: T) => void,
-  reject: (error: Error) => void,
-): AsyncGenerator<AgentEvent, void> {
-  try {
-    yield* runCodexThread(options, state, context)
-    yield* finishCodexRun(options, state, resolve, reject)
-  } catch (error) {
-    const err = createRunError(error)
-    yield createErrorEvent(getErrorCode(err), err.message, err.name === "AbortError")
-    reject(err)
-  }
-}
-
-async function* runCodexThread<T>(
-  options: RunOptions<T>,
-  state: RunState,
-  context: CodexRunContext,
-): AsyncGenerator<AgentEvent, void> {
-  const { config, codexClient } = context
-  const thread = codexClient.startThread(buildCodexThreadOptions(config))
+): AsyncGenerator<AgentEvent, T> {
+  const state = createRunState(conversation.cumulativeUsage)
   const prompt = renderMessages(options.messages)
-  const { events } = await thread.runStreamed(prompt, {
+  const signal = options.abortSignal
+  const { events } = await conversation.thread.runStreamed(prompt, {
     outputSchema: options.outputSchema?.toJSONSchema(),
-    signal: options.abortSignal,
-  } satisfies CodexTurnOptions)
+    signal,
+  })
 
   for await (const event of events) {
-    if (options.emitRawEvents ?? false) {
-      yield createRawEvent(event)
-    }
-
-    for (const mappedEvent of mapCodexEvent(event, state)) {
-      yield mappedEvent
-    }
-
-    if (state.hasError) {
-      throw new Error(state.lastErrorMessage ?? "Codex run failed")
-    }
+    if (options.emitRawEvents) yield createRawEvent(event)
+    const mapped = mapCodexEvent(event, state)
+    if (state.cumulativeUsage) conversation.cumulativeUsage = state.cumulativeUsage
+    yield* mapped
+    if (state.errorMessage !== undefined) throw new Error(state.errorMessage)
   }
-}
 
-async function* finishCodexRun<T>(
-  options: RunOptions<T>,
-  state: RunState,
-  resolve: (output: T) => void,
-  reject: (error: Error) => void,
-): AsyncGenerator<AgentEvent, void> {
+  signal?.throwIfAborted()
+  if (!state.cumulativeUsage) throw new Error("Codex run ended without completing the turn")
   state.stats.durationMs = Date.now() - state.startTime
   yield { type: "stats.updated", timestamp: Date.now(), data: state.stats }
 
-  const parsedOutput = tryParseOutput<T>(
-    state.messageContent,
-    options.outputSchema,
-    formatParseError,
-  )
-  if (!parsedOutput.ok) {
-    yield parsedOutput.event
-    reject(parsedOutput.error)
-    return
-  }
-
-  resolve(parsedOutput.output)
-}
-
-function closeCodexAgent(): Promise<void> {
-  return Promise.resolve()
+  return yield* parseTurnOutput(state.messageContent, options.outputSchema)
 }

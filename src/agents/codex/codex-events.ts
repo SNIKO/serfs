@@ -1,9 +1,9 @@
 import type { McpToolCallItem, ThreadEvent, ThreadItem, Usage } from "@openai/codex-sdk"
 
+import { createErrorEvent, subtractPreviousUsage, type UsageCounters } from "../agent.ts"
 import type {
   AgentEvent,
   AgentStats,
-  ErrorCode,
   FileToolCompletedDetails,
   FileToolStartedDetails,
   McpToolCompletedDetails,
@@ -32,21 +32,21 @@ type ItemEventPhase = CodexItemEvent["type"]
 
 export interface RunState {
   startTime: number
-  hasError: boolean
-  lastErrorMessage?: string
+  errorMessage?: string
   messageContent: string
   tools: Map<string, ToolState>
   stats: AgentStats
+  previousUsage?: UsageCounters
+  cumulativeUsage?: UsageCounters
 }
 
-export function createRunState(): RunState {
+export function createRunState(previousUsage?: UsageCounters): RunState {
   return {
     startTime: Date.now(),
-    hasError: false,
-    lastErrorMessage: undefined,
     messageContent: "",
     tools: new Map(),
     stats: { tokens: {} },
+    previousUsage,
   }
 }
 
@@ -58,13 +58,11 @@ export function mapCodexEvent(event: ThreadEvent, state: RunState): AgentEvent[]
     case "turn.completed":
       return [mapUsageToStats(event.usage, state)]
     case "turn.failed":
-      state.hasError = true
-      state.lastErrorMessage = event.error.message
-      return [createErrorEvent("PROVIDER_ERROR", event.error.message)]
+      state.errorMessage = event.error.message ?? "Codex run failed"
+      return [createErrorEvent({ code: "PROVIDER_ERROR", message: state.errorMessage })]
     case "error":
-      state.hasError = true
-      state.lastErrorMessage = event.message
-      return [createErrorEvent("PROVIDER_ERROR", event.message)]
+      state.errorMessage = event.message ?? "Codex run failed"
+      return [createErrorEvent({ code: "PROVIDER_ERROR", message: state.errorMessage })]
     case "item.started":
     case "item.updated":
     case "item.completed":
@@ -81,29 +79,6 @@ export function createRawEvent(event: ThreadEvent): RawEvent<ThreadEvent> {
     provider: "codex",
     data: event,
   }
-}
-
-export function createErrorEvent(
-  code: ErrorCode,
-  message: string,
-  recoverable = false,
-): AgentEvent {
-  return {
-    type: "error",
-    timestamp: Date.now(),
-    data: { code, message, recoverable },
-  }
-}
-
-export const formatParseError = (error: Error): AgentEvent =>
-  createErrorEvent("PARSE_ERROR", `Failed to parse output: ${error.message}`)
-
-export function createRunError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error))
-}
-
-export function getErrorCode(error: Error): ErrorCode {
-  return error.name === "AbortError" ? "ABORTED" : "PROVIDER_ERROR"
 }
 
 function mapItemEvent(itemEvent: CodexItemEvent, state: RunState): AgentEvent[] {
@@ -125,7 +100,9 @@ function mapItemEvent(itemEvent: CodexItemEvent, state: RunState): AgentEvent[] 
     case "todo_list":
       return mapTodoList(item, type, state)
     case "error":
-      return [createErrorEvent("PROVIDER_ERROR", item.message, true)]
+      return [
+        createErrorEvent({ code: "PROVIDER_ERROR", message: item.message, recoverable: true }),
+      ]
     default:
       return mapUnknownItem(item, type, state)
   }
@@ -323,7 +300,13 @@ function mapFileChange(
   events.push(completedEvent)
 
   if (item.status === "failed") {
-    events.push(createErrorEvent("PROVIDER_ERROR", "File change failed", true))
+    events.push(
+      createErrorEvent({
+        code: "PROVIDER_ERROR",
+        message: "File change failed",
+        recoverable: true,
+      }),
+    )
   }
 
   return events
@@ -462,15 +445,16 @@ function mapUnknownItem(item: ThreadItem, phase: ItemEventPhase, state: RunState
 }
 
 function mapUsageToStats(usage: Usage, state: RunState): AgentEvent {
-  const totalInput = (state.stats.tokens.totalInput ?? 0) + usage.input_tokens
-  const cachedInput = (state.stats.tokens.cachedInput ?? 0) + usage.cached_input_tokens
-  const totalOutput = (state.stats.tokens.totalOutput ?? 0) + usage.output_tokens
-  state.stats.tokens = {
-    totalInput,
-    cachedInput,
-    totalOutput,
-    reasoningOutput: usage.reasoning_output_tokens,
+  const cumulativeUsage = {
+    tokens: {
+      totalInput: usage.input_tokens,
+      cachedInput: usage.cached_input_tokens,
+      totalOutput: usage.output_tokens,
+      reasoningOutput: usage.reasoning_output_tokens,
+    },
   }
+  state.cumulativeUsage = cumulativeUsage
+  state.stats.tokens = subtractPreviousUsage(cumulativeUsage, state.previousUsage).tokens
   return {
     type: "stats.updated",
     timestamp: Date.now(),

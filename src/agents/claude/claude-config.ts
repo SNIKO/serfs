@@ -9,6 +9,7 @@ export interface ClaudeRunSettings {
   includePartialMessages: boolean
   abortController: AbortController
   outputSchema?: Record<string, unknown>
+  resume?: string
 }
 
 export function buildClaudeOptions(
@@ -16,7 +17,7 @@ export function buildClaudeOptions(
   runSettings: ClaudeRunSettings,
 ): ClaudeOptions {
   const providerOptions: ClaudeProviderOptions = agentConfig.claudeOptions ?? {}
-  const { outputSchema } = runSettings
+  const { abortController, includePartialMessages, outputSchema, resume } = runSettings
 
   return {
     ...providerOptions,
@@ -26,9 +27,12 @@ export function buildClaudeOptions(
     model: agentConfig.model ?? providerOptions.model,
     effort: agentConfig.effort ?? providerOptions.effort,
     env: buildClaudeEnv(agentConfig.env, providerOptions.env),
-    abortController: runSettings.abortController,
-    includePartialMessages: runSettings.includePartialMessages,
+    abortController,
+    includePartialMessages,
     outputFormat: buildOutputFormat(outputSchema),
+    ...(resume
+      ? { resume, continue: undefined, forkSession: undefined, sessionId: undefined }
+      : {}),
   }
 }
 

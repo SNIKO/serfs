@@ -1,9 +1,9 @@
 import type { SessionEvent } from "@github/copilot-sdk"
 
+import { createErrorEvent } from "../agent.ts"
 import type {
   AgentEvent,
   AgentStats,
-  ErrorCode,
   FileToolCompletedDetails,
   McpToolCompletedDetails,
   McpToolError,
@@ -27,7 +27,7 @@ type ActiveTool =
 
 export interface RunState {
   startTime: number
-  hasError: boolean
+  isStreaming: boolean
   errorMessage?: string
   messageId?: string
   messageContent: string
@@ -37,10 +37,10 @@ export interface RunState {
   stats: AgentStats
 }
 
-export function createRunState(): RunState {
+export function createRunState({ isStreaming = true }: { isStreaming?: boolean } = {}): RunState {
   return {
     startTime: Date.now(),
-    hasError: false,
+    isStreaming,
     messageContent: "",
     reasoningContent: "",
     activeTools: new Map(),
@@ -54,14 +54,13 @@ export function mapCopilotEvent(event: SessionEvent, state: RunState): AgentEven
 
   switch (event.type) {
     case "session.error":
-      state.hasError = true
-      state.errorMessage = event.data.message
-      return [createErrorEvent("PROVIDER_ERROR", event.data.message)]
+      state.errorMessage = event.data.message ?? "Agent session failed with error"
+      return [createErrorEvent({ code: "PROVIDER_ERROR", message: state.errorMessage })]
 
     case "assistant.message_delta":
       if (!state.messageId) state.messageId = event.data.messageId
       state.messageContent += event.data.deltaContent
-      if (!event.data.deltaContent) {
+      if (!state.isStreaming || !event.data.deltaContent) {
         return []
       }
       return [
@@ -88,7 +87,7 @@ export function mapCopilotEvent(event: SessionEvent, state: RunState): AgentEven
 
     case "assistant.reasoning_delta":
       state.reasoningContent += event.data.deltaContent
-      if (!event.data.deltaContent) {
+      if (!state.isStreaming || !event.data.deltaContent) {
         return []
       }
       return [
@@ -170,14 +169,12 @@ export function mapCopilotEvent(event: SessionEvent, state: RunState): AgentEven
       const totalInput = (state.stats.tokens.totalInput ?? 0) + (event.data.inputTokens ?? 0)
       const cachedInput = (state.stats.tokens.cachedInput ?? 0) + (event.data.cacheReadTokens ?? 0)
       const totalOutput = (state.stats.tokens.totalOutput ?? 0) + (event.data.outputTokens ?? 0)
-      state.stats.tokens = {
-        totalInput,
-        cachedInput,
-        totalOutput,
-        reasoningOutput: event.data.reasoningTokens ?? state.stats.tokens.reasoningOutput,
+      const tokens = { ...state.stats.tokens, totalInput, cachedInput, totalOutput }
+      if (event.data.reasoningTokens !== undefined) {
+        tokens.reasoningOutput = (tokens.reasoningOutput ?? 0) + event.data.reasoningTokens
       }
-      state.stats.costUsd = event.data.cost
-      state.stats.durationMs = event.data.duration
+      state.stats.tokens = tokens
+      state.stats.durationMs = ts - state.startTime
       return [
         {
           type: "stats.updated",
@@ -206,29 +203,6 @@ export function createRawEvent(event: SessionEvent): RawEvent<SessionEvent> {
     provider: "copilot",
     data: event,
   }
-}
-
-export function createErrorEvent(
-  code: ErrorCode,
-  message: string,
-  recoverable = false,
-): AgentEvent {
-  return {
-    type: "error",
-    timestamp: Date.now(),
-    data: {
-      code,
-      message,
-      recoverable,
-    },
-  }
-}
-
-export const formatParseError = (error: Error): AgentEvent =>
-  createErrorEvent("PARSE_ERROR", `Failed to parse output: ${error.message}`)
-
-export function createRunError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error))
 }
 
 function createToolStartedEvent(

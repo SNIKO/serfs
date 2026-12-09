@@ -11,6 +11,22 @@ function agentConfig(overrides: Partial<ClaudeAgentConfig> = {}): ClaudeAgentCon
   return { provider: "claude", model: "claude-sonnet-5", ...overrides }
 }
 
+test("follow-up turns use the adapter's session ID and clear competing options", () => {
+  const claudeOptions = {
+    resume: "caller-resume",
+    continue: true,
+    forkSession: true,
+    sessionId: "caller-id",
+  }
+  const config = agentConfig({ claudeOptions })
+  expect(buildClaudeOptions(config, runSettings())).toMatchObject(claudeOptions)
+  const followUp = buildClaudeOptions(config, { ...runSettings(), resume: "session-id" })
+  expect(followUp.resume).toBe("session-id")
+  expect(followUp.continue).toBeUndefined()
+  expect(followUp.forkSession).toBeUndefined()
+  expect(followUp.sessionId).toBeUndefined()
+})
+
 test("base fields override claudeOptions and other options pass through", () => {
   const options = buildClaudeOptions(
     agentConfig({
