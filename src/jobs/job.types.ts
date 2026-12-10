@@ -31,6 +31,8 @@ export interface AgentTurnState extends AgentUsage {
   startedAt: number
   endedAt?: number
   error?: string
+  /** The role whose output this turn's input carries, e.g. "reviewer". Absent when the caller or the library wrote the input. */
+  from?: string
 }
 
 /** One provider conversation within a step. */
@@ -89,6 +91,43 @@ export interface AgentStepOptions<T> {
   vars?: Record<string, string>
 }
 
+export interface ReviewLoopWorkerOptions<T> {
+  agent: AgentConfig
+  /** The task, as a prompt template. */
+  prompt: string
+  vars?: Record<string, string>
+  /** Validates the worker's final summary turn. Earlier worker turns are free text. */
+  schema?: z.ZodSchema<T>
+}
+
+export interface ReviewLoopReviewerOptions {
+  agent: AgentConfig
+  /**
+   * What to review for, as a prompt template. The reviewer gets only this and the worker's reply.
+   * When absent or blank, the reviewer gets the worker's task and generic review instructions.
+   */
+  prompt?: string
+  vars?: Record<string, string>
+}
+
+export interface ReviewLoopOptions<T> {
+  /** Identifies the step within the current run. Must be unique among its steps. */
+  stepId: string
+  /** The most reviewer turns to run before the loop ends without approval. A whole number, at least 1. */
+  maxRounds: number
+  worker: ReviewLoopWorkerOptions<T>
+  reviewer: ReviewLoopReviewerOptions
+}
+
+export interface ReviewLoopResult<T> {
+  /** Whether the reviewer approved before `maxRounds` ran out. */
+  approved: boolean
+  /** The reviewer's last comments. */
+  message: string
+  /** The worker's final summary of what it did against the task. */
+  output: T
+}
+
 export interface JobContext {
   jobId: string
   flowId: string
@@ -98,4 +137,6 @@ export interface JobContext {
 
   step(name: string, fn: () => Promise<void>): Promise<void>
   agent<T = string>(promptTemplate: string, options: AgentStepOptions<T>): Promise<T>
+  /** Runs a worker and a reviewer in one step until the reviewer approves or `maxRounds` runs out. */
+  reviewLoop<T = string>(options: ReviewLoopOptions<T>): Promise<ReviewLoopResult<T>>
 }

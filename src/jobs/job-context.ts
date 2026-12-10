@@ -1,6 +1,6 @@
 import type { EventBus } from "../events/index.ts"
-import { runAgentStep, runCodeStep, type StepScope } from "../steps/index.ts"
-import type { AgentStepOptions, JobContext, JobState } from "./job.types.ts"
+import { runAgentStep, runCodeStep, runReviewLoopStep, type StepScope } from "../steps/index.ts"
+import type { AgentStepOptions, JobContext, JobState, ReviewLoopOptions } from "./job.types.ts"
 
 export interface BuildJobContextArgs {
   flowId: string
@@ -42,6 +42,10 @@ export function buildJobContext(args: BuildJobContextArgs): JobContext {
         vars: options.vars ?? {},
         options,
       })
+    },
+
+    reviewLoop<T = string>(options: ReviewLoopOptions<T>) {
+      return runReviewLoopStep<T>({ scope, options })
     },
   }
 }

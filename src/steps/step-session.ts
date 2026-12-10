@@ -36,6 +36,8 @@ export interface OpenStepSessionArgs {
 export interface StepTurnInput<T> {
   prompt: string
   schema?: z.ZodSchema<T>
+  /** The role whose output this input carries. */
+  from?: string
 }
 
 interface TurnRecord {
@@ -70,6 +72,7 @@ export async function sendStepTurn<T = string>(
   input: StepTurnInput<T>,
 ): Promise<T> {
   const turn = startTurn(session.state, Date.now())
+  if (input.from !== undefined) turn.from = input.from
   await saveScopeState(session.scope)
   const record = { session, turn }
   try {

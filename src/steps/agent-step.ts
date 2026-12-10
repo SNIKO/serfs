@@ -1,7 +1,7 @@
 import type { z } from "zod"
 import type { AgentConfig } from "../agents/index.ts"
 import type { AgentStepState } from "../jobs/index.ts"
-import { parsePrompt, renderPrompt } from "../prompts/index.ts"
+import { renderStepPrompt } from "./step-prompt.ts"
 import { appendAgentStep } from "./step-record.ts"
 import { runStep, type StepScope } from "./step-run.ts"
 import {
@@ -30,9 +30,7 @@ export async function runAgentStep<T = string>(args: RunAgentStepArgs<T>): Promi
 
 async function executeAgentStep<T>(args: RunAgentStepArgs<T>, step: AgentStepState): Promise<T> {
   const { scope, options } = args
-  const parsedTemplate = parsePrompt(args.template)
-  const promptVariables = { ...buildBuiltinVariables(scope), ...args.vars }
-  const prompt = renderPrompt(parsedTemplate, promptVariables)
+  const prompt = renderStepPrompt({ scope, template: args.template, vars: args.vars })
   const session = await openStepSession({
     scope,
     step,
@@ -46,15 +44,5 @@ async function executeAgentStep<T>(args: RunAgentStepArgs<T>, step: AgentStepSta
     return await sendStepTurn(session, input)
   } finally {
     await closeStepSession(session)
-  }
-}
-
-function buildBuiltinVariables(scope: StepScope): Record<string, string> {
-  return {
-    WORKSPACE_DIR: scope.workspaceDir,
-    FLOW_ID: scope.flowId,
-    JOB_ID: scope.jobId,
-    RUN_ID: String(scope.runId),
-    TODAY: new Date().toISOString().slice(0, 10),
   }
 }
