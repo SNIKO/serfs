@@ -6,6 +6,8 @@ import { createClaudeAgent } from "./claude-agent.ts"
 
 const prompt: RunOptions = { messages: [{ role: "user", content: "hello" }] }
 const calls: (Options | undefined)[] = []
+const closedQueries: number[] = []
+const neverEnds = Symbol("never ends")
 const response: Pick<
   SDKResultSuccess,
   "type" | "subtype" | "session_id" | "is_error" | "result" | "modelUsage" | "total_cost_usd"
@@ -22,20 +24,22 @@ const replies: (
   | typeof response
   | Pick<SDKSystemMessage, "type" | "subtype" | "session_id">
   | Error
+  | typeof neverEnds
 )[][] = []
 
 mock.module("@anthropic-ai/claude-agent-sdk", () => ({
   query({ options }: { options?: Options }) {
-    calls.push(options)
+    const queryIndex = calls.push(options) - 1
     const messages = replies.shift() ?? [response]
     return Object.assign(
       (async function* () {
         for (const message of messages) {
+          if (message === neverEnds) await new Promise(() => {})
           if (message instanceof Error) throw message
           yield message
         }
       })(),
-      { close() {} },
+      { close: () => closedQueries.push(queryIndex) },
     )
   },
 }))
@@ -113,5 +117,29 @@ test("retries a failed first turn without persistence when Claude reported no se
   expect(await session.send(prompt)).toBe("ok")
   expect(calls.map((options) => options?.resume)).toEqual([undefined, undefined])
   await expect(session.send(prompt)).rejects.toThrow("Claude sessions require persistSession")
+  await agent.close()
+})
+
+test("ends the turn at the result and closes Claude when the CLI stays alive", async () => {
+  calls.length = 0
+  closedQueries.length = 0
+  replies.push([response, neverEnds])
+  const agent = createClaudeAgent({ provider: "claude", model: "test" })
+  expect(await agent.run(prompt)).toBe("ok")
+  expect(closedQueries).toEqual([0])
+  await agent.close()
+})
+
+test("a turn Claude leaves running blocks neither the next session turn nor close", async () => {
+  calls.length = 0
+  closedQueries.length = 0
+  replies.push([response, neverEnds], [{ ...response, result: "second" }, neverEnds])
+  const agent = createClaudeAgent({ provider: "claude", model: "test" })
+  const session = agent.createSession()
+  expect(await session.send(prompt)).toBe("ok")
+  expect(await session.send(prompt)).toBe("second")
+  await session.close()
+  expect(closedQueries).toEqual([0, 1])
+  expect(calls.map((options) => options?.resume)).toEqual([undefined, "provider-session"])
   await agent.close()
 })

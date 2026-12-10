@@ -54,9 +54,19 @@ test("claudeOptions fill in effort and cwd when base fields are unset", () => {
   expect(options.cwd).toBe("/elsewhere")
 })
 
-test("env is unset unless configured, and always keeps process.env when merged", () => {
-  expect(buildClaudeOptions(agentConfig(), runSettings()).env).toBeUndefined()
+test("env disables background tasks by default and lets callers opt back in", () => {
+  const defaults = buildClaudeOptions(agentConfig(), runSettings())
+  expect(defaults.env?.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe("1")
+  expect(defaults.env?.PATH).toBe(process.env.PATH)
 
+  const optedIn = buildClaudeOptions(
+    agentConfig({ claudeOptions: { env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "" } } }),
+    runSettings(),
+  )
+  expect(optedIn.env?.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe("")
+})
+
+test("env always keeps process.env when merged", () => {
   const options = buildClaudeOptions(
     agentConfig({
       env: { SHARED: "agent", AGENT_ONLY: "1" },

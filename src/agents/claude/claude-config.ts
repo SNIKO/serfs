@@ -12,6 +12,8 @@ export interface ClaudeRunSettings {
   resume?: string
 }
 
+const DEFAULT_CLAUDE_ENV = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" }
+
 export function buildClaudeOptions(
   agentConfig: ClaudeAgentConfig,
   runSettings: ClaudeRunSettings,
@@ -54,14 +56,13 @@ function buildMcpOptions(mcpServers?: Record<string, McpServerConfig>): ClaudeOp
   return { strictMcpConfig: true, mcpServers: translateMcpServers(mcpServers) }
 }
 
+// A background task outlives the turn: the run closes Claude at `result`, and on Windows
+// closing it orphans Git Bash children. Callers can opt back in through `env`.
 function buildClaudeEnv(
   agentEnv?: Record<string, string>,
   claudeEnv?: ClaudeOptions["env"],
 ): ClaudeOptions["env"] {
-  if (!agentEnv && !claudeEnv) {
-    return undefined
-  }
-  return { ...process.env, ...claudeEnv, ...agentEnv }
+  return { ...DEFAULT_CLAUDE_ENV, ...process.env, ...claudeEnv, ...agentEnv }
 }
 
 // Claude Code validates the schema against draft-07 and rejects zod's 2020-12 `$schema` URI.
