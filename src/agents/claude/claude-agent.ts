@@ -84,8 +84,9 @@ async function* streamClaudeQuery(
       if (reportsSessionId && message.session_id) conversation.id = message.session_id
       if (options.emitRawEvents) yield createRawEvent(message)
       yield* mapClaudeMessage(message, state)
+      // The turn is over at `result`; the CLI can stay alive past it, e.g. for a background task.
+      if (state.hasResult) break
     }
-    claudeQuery = undefined
   } finally {
     signal?.removeEventListener("abort", abort)
     if (state.cumulativeUsage) conversation.cumulativeUsage = state.cumulativeUsage
