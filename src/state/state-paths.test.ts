@@ -14,25 +14,27 @@ test("defaultHomeDir returns ~/.serfs", () => {
   expect(defaultHomeDir()).toBe(join(homedir(), ".serfs"))
 })
 
-test("jobDir builds {homeDir}/flows/{flowId}/jobs/{jobId}", () => {
-  expect(jobDir("incidents", "INC-1", "/var/serfs")).toBe("/var/serfs/flows/incidents/jobs/INC-1")
+test("jobDir builds {homeDir}/flows/{flowId}/{jobId}", () => {
+  expect(jobDir("incidents", "INC-1", "/var/serfs")).toBe(
+    join("/var/serfs", "flows", "incidents", "INC-1"),
+  )
 })
 
 test("jobStatePath ends in state.json", () => {
   expect(jobStatePath("incidents", "INC-1", "/var/serfs")).toBe(
-    "/var/serfs/flows/incidents/jobs/INC-1/state.json",
+    join("/var/serfs", "flows", "incidents", "INC-1", "state.json"),
   )
 })
 
 test("runDir builds runs/{runId}", () => {
   expect(runDir("incidents", "INC-1", 0, "/var/serfs")).toBe(
-    "/var/serfs/flows/incidents/jobs/INC-1/runs/0",
+    join("/var/serfs", "flows", "incidents", "INC-1", "runs", "0"),
   )
 })
 
 test("runLogsDir builds runs/{runId}/logs", () => {
   expect(runLogsDir("incidents", "INC-1", 2, "/var/serfs")).toBe(
-    "/var/serfs/flows/incidents/jobs/INC-1/runs/2/logs",
+    join("/var/serfs", "flows", "incidents", "INC-1", "runs", "2", "logs"),
   )
 })
 
@@ -66,5 +68,5 @@ test("agentLogPath keeps distinct step and role names distinct on case-insensiti
 })
 
 test("jobDir encodes filesystem-unsafe id segments", () => {
-  expect(jobDir("flow/a", "job:b", "/s")).toBe("/s/flows/flow%2Fa/jobs/job%3Ab")
+  expect(jobDir("flow/a", "job:b", "/s")).toBe(join("/s", "flows", "flow%2Fa", "job%3Ab"))
 })
