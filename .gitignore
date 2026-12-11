@@ -8,3 +8,4 @@ scripts/demo.ts
 agent-events.jsonl
 .tmp
 .superpowers
+.swe/

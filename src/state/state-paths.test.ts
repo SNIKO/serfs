@@ -36,24 +36,33 @@ test("runLogsDir builds runs/{runId}/logs", () => {
   )
 })
 
-test("agentLogPath uses {step}-{provider}-{model}.log", () => {
-  const path = agentLogPath(
-    "incidents",
-    "INC-1",
-    0,
-    "investigate",
-    "copilot",
-    "gpt-5.2",
-    "/var/serfs",
-  )
+test("agentLogPath uses logs/{step}/{role}.log", () => {
+  const path = agentLogPath({
+    flowId: "incidents",
+    jobId: "INC-1",
+    runId: 0,
+    stepId: "investigate",
+    role: "worker",
+    homeDir: "/var/serfs",
+  })
   expect(path).toBe(
-    "/var/serfs/flows/incidents/jobs/INC-1/runs/0/logs/investigate-copilot-gpt-5.2.log",
+    join(runLogsDir("incidents", "INC-1", 0, "/var/serfs"), "investigate", "worker.log"),
   )
 })
 
-test("agentLogPath sanitizes filesystem-unsafe chars in model names", () => {
-  const path = agentLogPath("f", "j", 0, "step", "p", "claude/sonnet:latest", "/s")
-  expect(path).toBe("/s/flows/f/jobs/j/runs/0/logs/step-p-claude_sonnet_latest.log")
+test("agentLogPath keeps distinct step and role names distinct on case-insensitive filesystems", () => {
+  const logIds = [
+    { stepId: "review/1", role: "review:qa" },
+    { stepId: "review/1", role: "review_qa" },
+    { stepId: "review_1", role: "review_qa" },
+    { stepId: "Review_1", role: "review_qa" },
+  ]
+  const caseInsensitivePaths = new Set<string>()
+  for (const logId of logIds) {
+    const path = agentLogPath({ ...logId, flowId: "f", jobId: "j", runId: 0, homeDir: "/s" })
+    caseInsensitivePaths.add(path.toLowerCase())
+  }
+  expect(caseInsensitivePaths.size).toBe(logIds.length)
 })
 
 test("jobDir encodes filesystem-unsafe id segments", () => {

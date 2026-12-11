@@ -60,6 +60,10 @@ export interface AgentEventEnvelope {
   jobId: string
   runId: number
   step: string
+  /** The agent session within the step, e.g. "agent", "worker" or "reviewer". */
+  role: string
+  /** 1-based turn number within the session. */
+  turn: number
   provider: string
   model: string
   event: AgentEvent

@@ -179,7 +179,6 @@ test("passes loaded state to isRunnable when a state file exists", async () => {
       flowId: "f",
       status: "done",
       startedAt: 1,
-      totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
       runs: [],
     }
     await saveState(jobDir("f", "a", tmpDir), existingState)

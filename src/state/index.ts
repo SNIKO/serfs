@@ -8,4 +8,5 @@ export {
   runLogsDir,
   setHomeDirForTest,
 } from "./state-paths.ts"
+export { recoverInterruptedJobs } from "./state-recovery.ts"
 export { loadState, saveState } from "./state-store.ts"

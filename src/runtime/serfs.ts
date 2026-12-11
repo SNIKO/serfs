@@ -2,6 +2,7 @@ import { type DashboardHandle, startDashboard } from "../dashboard/index.ts"
 import { createEventBus, type EventBus, type SerfsEvent } from "../events/index.ts"
 import { createFlowRegistry, type FlowRegistry, startFlowScheduler } from "../flows/index.ts"
 import { createJobQueue, type JobQueue, runJob } from "../jobs/index.ts"
+import { recoverInterruptedJobs } from "../state/index.ts"
 import { type SerfsConfig, type SerfsConfigInput, validateConfig } from "./config.ts"
 
 export interface Serfs {
@@ -24,9 +25,13 @@ export function createSerfs(input: CreateSerfsArgs): Serfs {
   let stopFlows: (() => void)[] = []
   let pumpStopped = false
   let dashboard: DashboardHandle | undefined
+  // Only the first start may recover: a later start would see this process's own running jobs.
+  let recovery: Promise<void> | undefined
 
   return {
     async start() {
+      recovery ??= recoverAllFlows(config)
+      await recovery
       stopFlows = config.flows.map((flow) => startFlowScheduler({ flow, queue, events }))
       pumpStopped = false
       void runJobPump({
@@ -109,4 +114,8 @@ async function runJobPump(p: PumpArgs): Promise<void> {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function recoverAllFlows(config: SerfsConfig): Promise<void> {
+  await Promise.all(config.flows.map((flow) => recoverInterruptedJobs(flow.id)))
 }

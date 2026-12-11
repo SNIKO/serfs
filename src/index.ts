@@ -3,15 +3,33 @@
 export type { SerfsEvent, SerfsEventType } from "./events/index.ts"
 export type { Flow, FlowConfig } from "./flows/index.ts"
 export type {
-  AgentState,
+  AgentSessionState,
   AgentStepOptions,
+  AgentStepState,
+  AgentTurnState,
+  AgentUsage,
+  CodeStepState,
   JobContext,
   JobState,
   JobStatus,
+  ReviewLoopOptions,
+  ReviewLoopResult,
+  ReviewLoopReviewerOptions,
+  ReviewLoopWorkerOptions,
   RunState,
+  RunStatus,
   StepState,
   StepStatus,
+  TokenUsage,
+  TurnStatus,
 } from "./jobs/index.ts"
+export { summarizeJobUsage } from "./jobs/index.ts"
+export type {
+  AgentLogEntry,
+  TurnEventEntry,
+  TurnInputEntry,
+  TurnOutputEntry,
+} from "./logging/index.ts"
 export type {
   CreateSerfsArgs,
   Serfs,

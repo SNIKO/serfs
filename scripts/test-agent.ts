@@ -2,12 +2,15 @@
 
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
-import { appendFile } from "node:fs/promises"
+import { appendFile, mkdtemp, readdir } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import { z } from "zod"
 
 import type {
   Agent,
+  AgentConfig,
   AgentEvent,
   AgentSession,
   AgentStats,
@@ -16,6 +19,9 @@ import type {
   RunOptions,
 } from "../src/agents/index.ts"
 import { createAgent } from "../src/agents/index.ts"
+import { createEventBus } from "../src/events/index.ts"
+import { buildJobContext, type JobState, summarizeJobUsage } from "../src/jobs/index.ts"
+import { setHomeDirForTest } from "../src/state/index.ts"
 
 type TestProvider = "codex" | "copilot" | "claude"
 
@@ -59,10 +65,41 @@ const AGENT_FACTORIES: Record<TestProvider, () => Agent> = {
   claude: createClaudeAgent,
 }
 
+// Small models keep the review loop cheap. The loop runs several turns per agent.
+const REVIEW_LOOP_AGENTS: Record<TestProvider, AgentConfig> = {
+  codex: {
+    provider: "codex",
+    model: "gpt-5.6-luna",
+    codexOptions: {
+      sandboxMode: "workspace-write",
+      modelReasoningEffort: "low",
+      skipGitRepoCheck: true,
+    },
+  },
+  copilot: { provider: "copilot", model: "gpt-5.6-luna", effort: "low" },
+  claude: { provider: "claude", model: "claude-haiku-5-5", effort: "low" },
+}
+
+const REVIEW_LOOP_TASK = `In the current directory, create {{FILE}} exporting \`slugify(text: string): string\`.
+It lowercases the text and joins words with single hyphens.`
+
+const REVIEW_LOOP_CRITERIA = `You are a strict TypeScript reviewer. Read the files in the current directory; do not edit them.
+Approve only when {{FILE}}:
+- strips diacritics, so "Crème Brûlée" becomes "creme-brulee"
+- collapses runs of spaces, underscores and punctuation into one hyphen
+- has no leading or trailing hyphens
+- has a bun:test file next to it that covers each rule above`
+
 async function main(): Promise<void> {
   const provider = parseProvider(process.argv[2])
-  const agent = AGENT_FACTORIES[provider]()
   await prepareJsonlLog(LOG_PATH)
+  const reviewLoopFlag = process.argv.find((arg) => arg.startsWith("--review-loop"))
+  if (reviewLoopFlag !== undefined) {
+    const reviewer = parseProvider(reviewLoopFlag.split("=")[1] ?? provider)
+    await runReviewLoopTest({ worker: provider, reviewer })
+    return
+  }
+  const agent = AGENT_FACTORIES[provider]()
 
   try {
     if (!process.argv.includes("--session-only")) {
@@ -184,6 +221,94 @@ async function runSessionTest(agent: Agent): Promise<void> {
   } finally {
     await session.close()
   }
+}
+
+async function runReviewLoopTest(options: {
+  worker: TestProvider
+  reviewer: TestProvider
+}): Promise<void> {
+  const workerAgent = REVIEW_LOOP_AGENTS[options.worker]
+  const reviewerAgent = REVIEW_LOOP_AGENTS[options.reviewer]
+  printSection(`REVIEW LOOP (worker ${workerAgent.model}, reviewer ${reviewerAgent.model})`)
+  const homeDir = await mkdtemp(join(tmpdir(), "serfs-review-home-"))
+  const workspaceDir = await mkdtemp(join(tmpdir(), "serfs-review-workspace-"))
+  setHomeDirForTest(homeDir)
+  console.log(`workspace: ${workspaceDir}\nstate: ${homeDir}`)
+
+  const events = createEventBus()
+  let currentTurn = ""
+  events.on("agent.event", (envelope) => {
+    if (envelope.type !== "agent.event") return
+    const turnLabel = `${envelope.role} turn ${envelope.turn}`
+    if (turnLabel !== currentTurn) {
+      currentTurn = turnLabel
+      printSection(turnLabel.toUpperCase())
+    }
+    void logJsonlEvent(LOG_PATH, envelope.event)
+    if (envelope.event.type !== "raw") printEvent(envelope.event)
+  })
+  const ctx = buildJobContext({
+    flowId: "review-loop-test",
+    jobId: "slugify",
+    runId: 0,
+    workspaceDir,
+    state: {
+      jobId: "slugify",
+      flowId: "review-loop-test",
+      status: "running",
+      startedAt: Date.now(),
+      runs: [{ runId: 0, status: "running", startedAt: Date.now(), steps: [] }],
+    },
+    signal: AbortSignal.timeout(15 * 60_000),
+    events,
+  })
+
+  const result = await ctx.reviewLoop({
+    stepId: "slugify",
+    maxRounds: 3,
+    worker: {
+      agent: workerAgent,
+      prompt: REVIEW_LOOP_TASK,
+      vars: { FILE: "slugify.ts" },
+    },
+    reviewer: { agent: reviewerAgent, prompt: REVIEW_LOOP_CRITERIA, vars: { FILE: "slugify.ts" } },
+  })
+
+  printSection("REVIEW LOOP RESULT")
+  console.log(JSON.stringify(result, null, 2))
+  assertReviewLoopState(ctx.history)
+  console.log(`workspace files: ${(await readdir(workspaceDir)).join(", ")}`)
+}
+
+function assertReviewLoopState(state: JobState): void {
+  const step = state.runs[0]?.steps[0]
+  assert.ok(step?.kind === "agent", "The review loop did not record an agent step")
+  assert.equal(step.status, "done")
+  const [worker, reviewer] = step.sessions
+  assert.ok(worker && reviewer, "The review loop did not record two sessions")
+  assert.equal(worker.role, "worker")
+  assert.equal(reviewer.role, "reviewer")
+  const rounds = reviewer.turns.length
+  assert.equal(worker.turns.length, rounds, "The worker should have one turn per round")
+  const expectedWorkerFrom: (string | undefined)[] = [undefined]
+  for (let round = 2; round <= rounds; round++) expectedWorkerFrom.push("reviewer")
+  assert.deepEqual(
+    worker.turns.map((turn) => turn.from),
+    expectedWorkerFrom,
+  )
+  assert.ok(reviewer.turns.every((turn) => turn.from === "worker"))
+  for (const session of step.sessions) {
+    printSection(`${session.role.toUpperCase()} SESSION (${session.provider} / ${session.model})`)
+    for (const turn of session.turns) {
+      const from = turn.from ?? "-"
+      const seconds = ((turn.endedAt ?? turn.startedAt) - turn.startedAt) / 1000
+      console.log(
+        `turn ${turn.turn} from=${from} status=${turn.status} ${seconds}s tokens=${JSON.stringify(turn.tokens)} tools=${turn.toolCalls}`,
+      )
+    }
+    console.log(`log: ${session.logPath}`)
+  }
+  console.log(`\nJob usage: ${JSON.stringify(summarizeJobUsage(state))}`)
 }
 
 async function assertBusySessionRejectsSend(session: AgentSession): Promise<void> {

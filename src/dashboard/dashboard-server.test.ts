@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { createEventBus } from "../events/index.ts"
 import type { Flow } from "../flows/index.ts"
 import { createFlowRegistry } from "../flows/index.ts"
-import { createJobQueue } from "../jobs/index.ts"
-import { agentLogPath, jobDir, runLogsDir, saveState, setHomeDirForTest } from "../state/index.ts"
+import {
+  type AgentTurnState,
+  createJobQueue,
+  type RunState,
+  type StepState,
+  type TokenUsage,
+} from "../jobs/index.ts"
+import { agentLogPath, jobDir, saveState, setHomeDirForTest } from "../state/index.ts"
 import { createSseStream } from "./dashboard-events.ts"
 import { startDashboard } from "./dashboard-server.ts"
 
@@ -28,6 +34,14 @@ const flow = (id: string): Flow => ({
   isRunnable: async () => true,
   run: async () => {},
 })
+
+/** A finished run with one agent step whose single turn used `tokens`. */
+function usageRun(runId: number, tokens: TokenUsage): RunState {
+  const turn: AgentTurnState = { turn: 1, status: "done", startedAt: 1, tokens, toolCalls: 0 }
+  const session = { role: "agent", provider: "p", model: "m", logPath: "/log", turns: [turn] }
+  const step: StepState = { name: "analyze", kind: "agent", status: "done", sessions: [session] }
+  return { runId, status: "done", startedAt: 1, steps: [step] }
+}
 
 test("GET / serves the SPA placeholder", async () => {
   const registry = createFlowRegistry()
@@ -86,23 +100,43 @@ test("GET /api/flows/:id/jobs/:jobId returns the persisted job state", async () 
     flowId: "a",
     status: "done",
     startedAt: 1,
-    totals: { tokens: { totalInput: 120, cachedInput: 40, totalOutput: 30 } },
     runs: [
       {
         runId: 0,
+        status: "done",
         startedAt: 1,
         steps: [
           {
             name: "analyze",
+            kind: "agent",
             status: "done",
-            agent: {
-              provider: "copilot",
-              model: "gpt-5",
-              tokens: { totalInput: 80, cachedInput: 20, totalOutput: 15 },
-              toolCalls: 0,
-              logPath: "/log",
-            },
+            sessions: [
+              {
+                role: "agent",
+                provider: "copilot",
+                model: "gpt-5",
+                logPath: "/log",
+                turns: [
+                  {
+                    turn: 1,
+                    status: "done",
+                    startedAt: 1,
+                    tokens: { totalInput: 80, cachedInput: 20, totalOutput: 15 },
+                    toolCalls: 2,
+                    costUsd: 0.25,
+                  },
+                  {
+                    turn: 2,
+                    status: "done",
+                    startedAt: 2,
+                    tokens: { totalInput: 40, cachedInput: 20, totalOutput: 15 },
+                    toolCalls: 1,
+                  },
+                ],
+              },
+            ],
           },
+          { name: "publish", kind: "code", status: "done" },
         ],
       },
     ],
@@ -122,17 +156,18 @@ test("GET /api/flows/:id/jobs/:jobId returns the persisted job state", async () 
     const body = (await res.json()) as {
       jobId: string
       status: string
-      totals: { tokens: { totalInput: number; cachedInput: number; totalOutput: number } }
-      runs: { steps: { agent?: { tokens: Record<string, number> } }[] }[]
+      totals: unknown
+      runs: { steps: { sessions?: { turns: unknown[] }[] }[] }[]
     }
     expect(body.jobId).toBe("J1")
     expect(body.status).toBe("done")
-    expect(body.totals.tokens).toEqual({ totalInput: 120, cachedInput: 40, totalOutput: 30 })
-    expect(body.runs[0].steps[0].agent?.tokens).toEqual({
-      totalInput: 80,
-      cachedInput: 20,
-      totalOutput: 15,
+    expect(body.totals).toEqual({
+      tokens: { totalInput: 120, cachedInput: 40, totalOutput: 30 },
+      toolCalls: 3,
+      costUsd: 0.25,
     })
+    const step = body.runs[0]?.steps[0]
+    expect(step?.sessions?.[0]?.turns).toHaveLength(2)
   } finally {
     await dash.stop()
   }
@@ -205,8 +240,10 @@ test("GET /api/flows/:id/jobs lists jobs filtered by status (default queued,runn
     flowId: "a",
     status: "running",
     startedAt: 1000,
-    totals: { tokens: { totalInput: 18, cachedInput: 6, totalOutput: 4 } },
-    runs: [],
+    runs: [
+      usageRun(0, { totalInput: 10, cachedInput: 4, totalOutput: 3 }),
+      usageRun(1, { totalInput: 8, cachedInput: 2, totalOutput: 1 }),
+    ],
   })
   await saveState(jobDir("a", "J2", dir), {
     jobId: "J2",
@@ -214,7 +251,6 @@ test("GET /api/flows/:id/jobs lists jobs filtered by status (default queued,runn
     status: "done",
     startedAt: 2000,
     endedAt: 3000,
-    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
     runs: [],
   })
 
@@ -235,9 +271,10 @@ test("GET /api/flows/:id/jobs lists jobs filtered by status (default queued,runn
       totals: { tokens: { totalInput: number; cachedInput: number; totalOutput: number } }
     }[]
     expect(body.length).toBe(1)
-    expect(body[0].jobId).toBe("J1")
-    expect(body[0].status).toBe("running")
-    expect(body[0].totals.tokens).toEqual({ totalInput: 18, cachedInput: 6, totalOutput: 4 })
+    const [job] = body
+    expect(job?.jobId).toBe("J1")
+    expect(job?.status).toBe("running")
+    expect(job?.totals.tokens).toEqual({ totalInput: 18, cachedInput: 6, totalOutput: 4 })
   } finally {
     await dash.stop()
   }
@@ -260,7 +297,6 @@ test("GET /api/flows/:id/jobs respects ?status and ?limit/?offset", async () => 
       status: "done",
       startedAt,
       endedAt: startedAt + 500,
-      totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
       runs: [],
     })
   }
@@ -313,47 +349,50 @@ test("GET /api/flows/:id/jobs returns [] for an unknown flow", async () => {
   }
 })
 
-test("GET …/runs/:runId/steps/:step/log returns NDJSON from the agent log file", async () => {
+test.each([
+  ["analyze", "agent"],
+  ["review/changes", "review lead"],
+])("GET session log for step %s and role %s returns NDJSON", async (stepId, role) => {
   const registry = createFlowRegistry()
   registry.register(flow("a"))
   const queue = createJobQueue({ globalLimit: 1 })
   const events = createEventBus()
 
-  const logContent = '{"type":"text_delta","delta":"hello"}\n'
+  const logContent = '{"type":"turn.input","turn":1}\n'
+  const logPath = agentLogPath({ flowId: "a", jobId: "J1", runId: 0, stepId, role, homeDir: dir })
 
   await saveState(jobDir("a", "J1", dir), {
     jobId: "J1",
     flowId: "a",
     status: "done",
     startedAt: 1000,
-    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
     runs: [
       {
         runId: 0,
+        status: "done",
         startedAt: 1000,
         steps: [
           {
-            name: "analyze",
+            name: stepId,
+            kind: "agent",
             status: "done",
-            agent: {
-              provider: "anthropic",
-              model: "claude-opus-4-5",
-              tokens: { totalInput: 100, cachedInput: 40, totalOutput: 50 },
-              toolCalls: 0,
-              logPath: agentLogPath("a", "J1", 0, "analyze", "anthropic", "claude-opus-4-5", dir),
-            },
+            sessions: [
+              {
+                role,
+                provider: "anthropic",
+                model: "claude-opus-4-5",
+                logPath,
+                turns: [],
+              },
+            ],
           },
         ],
       },
     ],
   })
 
-  const logDir = runLogsDir("a", "J1", 0, dir)
-  await mkdir(logDir, { recursive: true })
-  await writeFile(
-    agentLogPath("a", "J1", 0, "analyze", "anthropic", "claude-opus-4-5", dir),
-    logContent,
-  )
+  await mkdir(dirname(logPath), { recursive: true })
+  await writeFile(logPath, logContent)
 
   const dash = startDashboard({
     port: 0,
@@ -364,19 +403,23 @@ test("GET …/runs/:runId/steps/:step/log returns NDJSON from the agent log file
   })
 
   try {
-    const res = await fetch(
-      `http://127.0.0.1:${dash.port}/api/flows/a/jobs/J1/runs/0/steps/analyze/log`,
-    )
+    const base = `http://127.0.0.1:${dash.port}/api/flows/a/jobs/J1/runs/0/steps/${encodeURIComponent(stepId)}`
+    const res = await fetch(`${base}/sessions/${encodeURIComponent(role)}/log`)
     expect(res.status).toBe(200)
     expect(res.headers.get("content-type")).toContain("application/x-ndjson")
     const body = await res.text()
     expect(body).toBe(logContent)
+
+    const unknownRole = await fetch(`${base}/sessions/reviewer/log`)
+    expect(unknownRole.status).toBe(404)
+    const malformedRole = await fetch(`${base}/sessions/%/log`)
+    expect(malformedRole.status).toBe(404)
   } finally {
     await dash.stop()
   }
 })
 
-test("GET …/runs/:runId/steps/:step/log returns 404 when step has no agent", async () => {
+test("GET …/steps/:step/sessions/:role/log returns 404 for a code step", async () => {
   const registry = createFlowRegistry()
   registry.register(flow("a"))
   const queue = createJobQueue({ globalLimit: 1 })
@@ -387,12 +430,12 @@ test("GET …/runs/:runId/steps/:step/log returns 404 when step has no agent", a
     flowId: "a",
     status: "done",
     startedAt: 1000,
-    totals: { tokens: { totalInput: 0, cachedInput: 0, totalOutput: 0 } },
     runs: [
       {
         runId: 0,
+        status: "done",
         startedAt: 1000,
-        steps: [{ name: "analyze", status: "done" }],
+        steps: [{ name: "analyze", kind: "code", status: "done" }],
       },
     ],
   })
@@ -407,7 +450,7 @@ test("GET …/runs/:runId/steps/:step/log returns 404 when step has no agent", a
 
   try {
     const res = await fetch(
-      `http://127.0.0.1:${dash.port}/api/flows/a/jobs/J1/runs/0/steps/analyze/log`,
+      `http://127.0.0.1:${dash.port}/api/flows/a/jobs/J1/runs/0/steps/analyze/sessions/agent/log`,
     )
     expect(res.status).toBe(404)
   } finally {
@@ -419,21 +462,23 @@ test("GET /api/events sends stream.ready as first frame", async () => {
   const events = createEventBus()
   const res = createSseStream({ events })
 
-  const reader = res.body!.getReader()
+  if (res.body === null) throw new Error("Expected an event stream")
+  const reader = res.body.getReader()
   const decoder = new TextDecoder()
 
   const { value } = await reader.read()
   const text = decoder.decode(value)
   expect(text).toBe('data: {"type":"stream.ready"}\n\n')
 
-  reader.cancel()
+  await reader.cancel()
 })
 
 test("GET /api/events suppresses agent.event frames where inner type is raw", async () => {
   const bus = createEventBus()
   const res = createSseStream({ events: bus })
 
-  const reader = res.body!.getReader()
+  if (res.body === null) throw new Error("Expected an event stream")
+  const reader = res.body.getReader()
   const decoder = new TextDecoder()
 
   // Consume the initial stream.ready frame
@@ -446,6 +491,8 @@ test("GET /api/events suppresses agent.event frames where inner type is raw", as
     jobId: "J1",
     runId: 0,
     step: "s",
+    role: "agent",
+    turn: 1,
     provider: "anthropic",
     model: "claude-opus-4-5",
     event: { type: "raw", timestamp: Date.now(), provider: "claude", data: {} },
