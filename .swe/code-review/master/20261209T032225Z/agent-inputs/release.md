@@ -1,7 +1,0 @@
-- src/dashboard/dashboard-api.ts (patch ../diffs/src__dashboard__dashboard-api.ts.patch)
-- src/events/event.types.ts (patch ../diffs/src__events__event.types.ts.patch)
-- src/index.ts (patch ../diffs/src__index.ts.patch)
-- src/jobs/job.types.ts (patch ../diffs/src__jobs__job.types.ts.patch)
-- src/runtime/serfs.ts (patch ../diffs/src__runtime__serfs.ts.patch)
-- .changeset/step-session-state.md (patch ../diffs/.changeset__step-session-state.md.patch)
-- src/state/state-recovery.ts (patch ../diffs/src__state__state-recovery.ts.patch)
