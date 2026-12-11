@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { extname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import type { EventBus } from "../events/index.ts"
 import { type DashboardDeps, handleApi } from "./dashboard-api.ts"
 import { createSseStream } from "./dashboard-events.ts"
@@ -15,7 +16,7 @@ export interface StartDashboardArgs extends DashboardDeps {
   events: EventBus
 }
 
-const SPA_DIR = new URL("./spa/", import.meta.url).pathname
+const SPA_DIR = fileURLToPath(new URL("./spa/", import.meta.url))
 
 const MIME: Record<string, string> = {
   ".html": "text/html",

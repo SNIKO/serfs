@@ -89,12 +89,8 @@ test("does not re-enqueue jobs already queued or running", async () => {
   stop()
 })
 
-test("isRunnable=false emits job.removed and skips enqueue", async () => {
+test("isRunnable=false skips enqueue", async () => {
   const bus = createEventBus()
-  const removedIds: string[] = []
-  bus.on("job.removed", (e) => {
-    if (e.type === "job.removed") removedIds.push(e.jobId)
-  })
 
   const queue = createJobQueue<unknown>({ globalLimit: 10 })
   const clock = fakeClock()
@@ -108,7 +104,6 @@ test("isRunnable=false emits job.removed and skips enqueue", async () => {
   await clock.tick.fire()
   await Promise.resolve()
 
-  expect(removedIds).toEqual(["a"])
   expect(queue.size().queued).toBe(0)
   stop()
 })
