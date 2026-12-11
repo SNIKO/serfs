@@ -44,8 +44,8 @@ export function buildJobContext(args: BuildJobContextArgs): JobContext {
       })
     },
 
-    reviewLoop<T = string>(options: ReviewLoopOptions<T>) {
-      return runReviewLoopStep<T>({ scope, options })
+    reviewLoop(options: ReviewLoopOptions) {
+      return runReviewLoopStep({ scope, options })
     },
   }
 }

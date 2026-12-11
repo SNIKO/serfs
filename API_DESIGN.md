@@ -224,7 +224,7 @@ Returns the persisted state for a single job, including all runs, steps, agent s
 
 Usage is stored only on turns. `totals` is not stored; the server sums it from every turn in the job, across all runs, as in the job list. To get a session's usage, sum its `turns`. To get a step's usage, sum its sessions.
 
-A `ctx.reviewLoop()` step has two sessions, `worker` and `reviewer`. A turn whose input carries another session's output has `from` set to that role: reviewer turns have `"from": "worker"`, and worker revision turns have `"from": "reviewer"`. The worker's first turn and its final summary turn have no `from`.
+A `ctx.reviewLoop()` step has two sessions, `worker` and `reviewer`. A turn whose input carries another session's output has `from` set to that role: reviewer turns have `"from": "worker"`, and worker revision turns have `"from": "reviewer"`. The worker's first turn has no `from`.
 
 **Response `404`:** Job state file does not exist on disk.
 

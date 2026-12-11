@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { z } from "zod"
 import type { AgentConfig, AgentEvent, RunHandle, RunOptions } from "../agents/index.ts"
 import { createEventBus } from "../events/index.ts"
 import { buildJobContext, type JobContext } from "../jobs/index.ts"
@@ -129,8 +128,8 @@ function verdictReply(approved: boolean, message: string): string {
   return `**SERFS_REVIEW_RESULT**: ${approved}\n\n${message}`
 }
 
-test("passes comments between worker and reviewer sessions until approval, then summarizes", async () => {
-  const worker = script("worker-model", ["first try", "added tests", "Fixed BUG-1 with tests."])
+test("passes comments between worker and reviewer sessions until approval", async () => {
+  const worker = script("worker-model", ["first try", "added tests"])
   const reviewer = script("reviewer-model", [
     verdictReply(false, "Add tests."),
     verdictReply(true, "Looks good."),
@@ -141,8 +140,9 @@ test("passes comments between worker and reviewer sessions until approval, then 
 
   expect(result).toEqual({
     approved: true,
-    message: "Looks good.",
-    output: "Fixed BUG-1 with tests.",
+    rounds: 2,
+    review: "Looks good.",
+    workerReply: "added tests",
   })
   expect(worker.sessionsCreated).toBe(1)
   expect(reviewer.sessionsCreated).toBe(1)
@@ -150,28 +150,28 @@ test("passes comments between worker and reviewer sessions until approval, then 
   expect(reviewer.closed).toBe(1)
 
   expect(worker.prompts[0]).toBe("Fix BUG-1.")
+  expect(worker.prompts).toHaveLength(2)
   expect(worker.prompts[1]).toContain("Add tests.")
-  expect(worker.prompts[2]).toContain("approved your work after 2 review round(s)")
-  expect(worker.prompts[2]).toContain("Looks good.")
   expect(reviewer.prompts[0]).toContain("Check for tests.")
   expect(reviewer.prompts[0]).not.toContain("Fix BUG-1.")
   expect(reviewer.prompts[0]).toContain("first try")
   expect(reviewer.prompts[1]).toContain("added tests")
   expect(reviewer.prompts[0]).toContain("**SERFS_REVIEW_RESULT**: <true|false>")
+  expect(worker.schemas).toEqual([undefined, undefined])
   expect(reviewer.schemas).toEqual([undefined, undefined])
 
   const step = loopStep(ctx)
   expect(step.status).toBe("done")
   expect(step.sessions.map((session) => session.role)).toEqual(["worker", "reviewer"])
   const [workerSession, reviewerSession] = step.sessions
-  expect(workerSession?.turns.map((turn) => turn.from)).toEqual([undefined, "reviewer", undefined])
+  expect(workerSession?.turns.map((turn) => turn.from)).toEqual([undefined, "reviewer"])
   expect(reviewerSession?.turns.map((turn) => turn.from)).toEqual(["worker", "worker"])
   const reviewerLog = await readFile(reviewerSession?.logPath ?? "", "utf8")
   expect(reviewerLog).toContain("SERFS_REVIEW_RESULT**: true")
 })
 
 test("ends done without approval when maxRounds runs out", async () => {
-  const worker = script("worker-model", ["try 1", "try 2", "Partial fix."])
+  const worker = script("worker-model", ["try 1", "try 2"])
   script("reviewer-model", [
     verdictReply(false, "Wrong file."),
     verdictReply(false, "Still missing tests."),
@@ -182,26 +182,12 @@ test("ends done without approval when maxRounds runs out", async () => {
 
   expect(result).toEqual({
     approved: false,
-    message: "Still missing tests.",
-    output: "Partial fix.",
+    rounds: 2,
+    review: "Still missing tests.",
+    workerReply: "try 2",
   })
-  expect(worker.prompts[2]).toContain("ended after 2 round(s) without approval")
+  expect(worker.prompts).toHaveLength(2)
   expect(loopStep(ctx).status).toBe("done")
-})
-
-test("validates the worker summary with the worker schema", async () => {
-  const worker = script("worker-model", ["done", { files: ["a.ts"] }])
-  script("reviewer-model", [verdictReply(true, "ok")])
-  const schema = z.object({ files: z.array(z.string()) })
-  const ctx = context()
-
-  const result = await ctx.reviewLoop({
-    ...loopOptions,
-    worker: { ...loopOptions.worker, schema },
-  })
-
-  expect(result.output).toEqual({ files: ["a.ts"] })
-  expect(worker.schemas).toEqual([undefined, schema])
 })
 
 test("a failed turn fails the step and closes both sessions", async () => {
@@ -236,7 +222,7 @@ test("rejects an invalid maxRounds and a missing variable before any agent start
 })
 
 test("without a reviewer prompt, the reviewer gets the worker's task and generic instructions", async () => {
-  script("worker-model", ["first try", "Fixed BUG-1."])
+  script("worker-model", ["first try"])
   const reviewer = script("reviewer-model", [verdictReply(true, "ok")])
   const ctx = context()
 
@@ -261,13 +247,18 @@ test("parseReviewVerdict reads the last verdict line and strips it from the mess
 })
 
 test("a reviewer reply without a verdict line counts as not approved", async () => {
-  const worker = script("worker-model", ["try 1", "try 2", "Summary."])
+  const worker = script("worker-model", ["try 1", "try 2"])
   script("reviewer-model", ["Looks fine to me.", "Still fine."])
   const ctx = context()
 
   const result = await ctx.reviewLoop({ ...loopOptions, maxRounds: 2 })
 
-  expect(result).toEqual({ approved: false, message: "Still fine.", output: "Summary." })
+  expect(result).toEqual({
+    approved: false,
+    rounds: 2,
+    review: "Still fine.",
+    workerReply: "try 2",
+  })
   expect(worker.prompts[1]).toContain("Looks fine to me.")
   expect(parseReviewVerdict("the SERFS_REVIEW_RESULT: true line")).toEqual({
     approved: false,

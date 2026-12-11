@@ -91,13 +91,11 @@ export interface AgentStepOptions<T> {
   vars?: Record<string, string>
 }
 
-export interface ReviewLoopWorkerOptions<T> {
+export interface ReviewLoopWorkerOptions {
   agent: AgentConfig
   /** The task, as a prompt template. */
   prompt: string
   vars?: Record<string, string>
-  /** Validates the worker's final summary turn. Earlier worker turns are free text. */
-  schema?: z.ZodSchema<T>
 }
 
 export interface ReviewLoopReviewerOptions {
@@ -110,22 +108,24 @@ export interface ReviewLoopReviewerOptions {
   vars?: Record<string, string>
 }
 
-export interface ReviewLoopOptions<T> {
+export interface ReviewLoopOptions {
   /** Identifies the step within the current run. Must be unique among its steps. */
   stepId: string
   /** The most reviewer turns to run before the loop ends without approval. A whole number, at least 1. */
   maxRounds: number
-  worker: ReviewLoopWorkerOptions<T>
+  worker: ReviewLoopWorkerOptions
   reviewer: ReviewLoopReviewerOptions
 }
 
-export interface ReviewLoopResult<T> {
+export interface ReviewLoopResult {
   /** Whether the reviewer approved before `maxRounds` ran out. */
   approved: boolean
-  /** The reviewer's last comments. */
-  message: string
-  /** The worker's final summary of what it did against the task. */
-  output: T
+  /** How many reviewer turns ran. */
+  rounds: number
+  /** The reviewer's last comments, without the verdict line. */
+  review: string
+  /** The worker's last reply. */
+  workerReply: string
 }
 
 export interface JobContext {
@@ -138,5 +138,5 @@ export interface JobContext {
   step(name: string, fn: () => Promise<void>): Promise<void>
   agent<T = string>(promptTemplate: string, options: AgentStepOptions<T>): Promise<T>
   /** Runs a worker and a reviewer in one step until the reviewer approves or `maxRounds` runs out. */
-  reviewLoop<T = string>(options: ReviewLoopOptions<T>): Promise<ReviewLoopResult<T>>
+  reviewLoop(options: ReviewLoopOptions): Promise<ReviewLoopResult>
 }

@@ -80,11 +80,6 @@ const REVIEW_LOOP_AGENTS: Record<TestProvider, AgentConfig> = {
   claude: { provider: "claude", model: "claude-haiku-5-5", effort: "low" },
 }
 
-const REVIEW_LOOP_SUMMARY_SCHEMA = z.object({
-  files: z.array(z.string()).describe("Paths of the files you created or changed"),
-  summary: z.string(),
-})
-
 const REVIEW_LOOP_TASK = `In the current directory, create {{FILE}} exporting \`slugify(text: string): string\`.
 It lowercases the text and joins words with single hyphens.`
 
@@ -275,7 +270,6 @@ async function runReviewLoopTest(options: {
       agent: workerAgent,
       prompt: REVIEW_LOOP_TASK,
       vars: { FILE: "slugify.ts" },
-      schema: REVIEW_LOOP_SUMMARY_SCHEMA,
     },
     reviewer: { agent: reviewerAgent, prompt: REVIEW_LOOP_CRITERIA, vars: { FILE: "slugify.ts" } },
   })
@@ -295,14 +289,9 @@ function assertReviewLoopState(state: JobState): void {
   assert.equal(worker.role, "worker")
   assert.equal(reviewer.role, "reviewer")
   const rounds = reviewer.turns.length
-  assert.equal(
-    worker.turns.length,
-    rounds + 1,
-    "The worker should have one turn per round plus a summary",
-  )
+  assert.equal(worker.turns.length, rounds, "The worker should have one turn per round")
   const expectedWorkerFrom: (string | undefined)[] = [undefined]
   for (let round = 2; round <= rounds; round++) expectedWorkerFrom.push("reviewer")
-  expectedWorkerFrom.push(undefined)
   assert.deepEqual(
     worker.turns.map((turn) => turn.from),
     expectedWorkerFrom,

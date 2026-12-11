@@ -4,7 +4,6 @@ import {
   buildFeedbackPrompt,
   buildFirstReviewPrompt,
   buildFollowUpReviewPrompt,
-  buildSummaryPrompt,
   parseReviewVerdict,
   type ReviewVerdict,
 } from "./review-loop-prompts.ts"
@@ -15,13 +14,12 @@ import {
   closeStepSession,
   openStepSession,
   type StepSession,
-  type StepTurnInput,
   sendStepTurn,
 } from "./step-session.ts"
 
-export interface RunReviewLoopStepArgs<T> {
+export interface RunReviewLoopStepArgs {
   scope: StepScope
-  options: ReviewLoopOptions<T>
+  options: ReviewLoopOptions
 }
 
 interface LoopPrompts {
@@ -35,14 +33,7 @@ interface LoopSessions {
   reviewer: StepSession
 }
 
-interface ReviewOutcome {
-  verdict: ReviewVerdict
-  rounds: number
-}
-
-export async function runReviewLoopStep<T = string>(
-  args: RunReviewLoopStepArgs<T>,
-): Promise<ReviewLoopResult<T>> {
+export async function runReviewLoopStep(args: RunReviewLoopStepArgs): Promise<ReviewLoopResult> {
   const { scope, options } = args
   const isValidMaxRounds = Number.isInteger(options.maxRounds) && options.maxRounds >= 1
   if (!isValidMaxRounds) {
@@ -52,10 +43,10 @@ export async function runReviewLoopStep<T = string>(
   return await runStep({ scope, step, work: () => executeReviewLoop(args, step) })
 }
 
-async function executeReviewLoop<T>(
-  args: RunReviewLoopStepArgs<T>,
+async function executeReviewLoop(
+  args: RunReviewLoopStepArgs,
   step: AgentStepState,
-): Promise<ReviewLoopResult<T>> {
+): Promise<ReviewLoopResult> {
   const { scope, options } = args
   // Render both prompts first, so a missing variable fails before any agent starts.
   const task = renderStepPrompt({
@@ -72,7 +63,7 @@ async function executeReviewLoop<T>(
   }
 }
 
-function renderReviewerPrompt<T>(args: RunReviewLoopStepArgs<T>): string | null {
+function renderReviewerPrompt(args: RunReviewLoopStepArgs): string | null {
   const { scope, options } = args
   const template = options.reviewer.prompt ?? ""
   const reviewerPrompt = renderStepPrompt({ scope, template, vars: options.reviewer.vars ?? {} })
@@ -80,12 +71,12 @@ function renderReviewerPrompt<T>(args: RunReviewLoopStepArgs<T>): string | null 
   return reviewerPrompt
 }
 
-async function reviewWithWorker<T>(options: {
-  args: RunReviewLoopStepArgs<T>
+async function reviewWithWorker(options: {
+  args: RunReviewLoopStepArgs
   step: AgentStepState
   prompts: LoopPrompts
   worker: StepSession
-}): Promise<ReviewLoopResult<T>> {
+}): Promise<ReviewLoopResult> {
   const { args, step, prompts, worker } = options
   const reviewer = await openLoopSession({
     scope: args.scope,
@@ -95,9 +86,7 @@ async function reviewWithWorker<T>(options: {
   })
   try {
     const sessions = { worker, reviewer }
-    const outcome = await runReviewRounds({ sessions, prompts, maxRounds: args.options.maxRounds })
-    const output = await sendSummaryTurn({ worker, outcome, schema: args.options.worker.schema })
-    return { approved: outcome.verdict.approved, message: outcome.verdict.message, output }
+    return await runReviewRounds({ sessions, prompts, maxRounds: args.options.maxRounds })
   } finally {
     await closeStepSession(reviewer)
   }
@@ -116,35 +105,25 @@ async function runReviewRounds(options: {
   sessions: LoopSessions
   prompts: LoopPrompts
   maxRounds: number
-}): Promise<ReviewOutcome> {
+}): Promise<ReviewLoopResult> {
   const { sessions, prompts, maxRounds } = options
-  const firstReply = await sendStepTurn<string>(sessions.worker, { prompt: prompts.task })
-  const firstReviewPrompt = buildFirstReviewPrompt({ ...prompts, workerReply: firstReply })
+  let workerReply = await sendStepTurn<string>(sessions.worker, { prompt: prompts.task })
+  const firstReviewPrompt = buildFirstReviewPrompt({ ...prompts, workerReply })
   let verdict = await sendReviewTurn(sessions.reviewer, firstReviewPrompt)
   let rounds = 1
   while (!verdict.approved && rounds < maxRounds) {
     const feedbackPrompt = buildFeedbackPrompt(verdict.message)
-    const reply = await sendStepTurn<string>(sessions.worker, {
+    workerReply = await sendStepTurn<string>(sessions.worker, {
       prompt: feedbackPrompt,
       from: "reviewer",
     })
-    verdict = await sendReviewTurn(sessions.reviewer, buildFollowUpReviewPrompt(reply))
+    verdict = await sendReviewTurn(sessions.reviewer, buildFollowUpReviewPrompt(workerReply))
     rounds += 1
   }
-  return { verdict, rounds }
+  return { approved: verdict.approved, rounds, review: verdict.message, workerReply }
 }
 
 async function sendReviewTurn(reviewer: StepSession, prompt: string): Promise<ReviewVerdict> {
   const reply = await sendStepTurn<string>(reviewer, { prompt, from: "worker" })
   return parseReviewVerdict(reply)
-}
-
-function sendSummaryTurn<T>(options: {
-  worker: StepSession
-  outcome: ReviewOutcome
-  schema: StepTurnInput<T>["schema"]
-}): Promise<T> {
-  const input: StepTurnInput<T> = { prompt: buildSummaryPrompt(options.outcome) }
-  if (options.schema !== undefined) input.schema = options.schema
-  return sendStepTurn(options.worker, input)
 }

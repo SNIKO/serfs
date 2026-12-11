@@ -60,22 +60,6 @@ ${message}
 Consider each point. Where you agree, make the change. Where you disagree, do not change the work; explain why instead. Then reply to the reviewer with what you changed and where you disagree.`
 }
 
-/** The worker's final turn, after the reviewer approved or the rounds ran out. */
-export function buildSummaryPrompt(options: { verdict: ReviewVerdict; rounds: number }): string {
-  const { verdict, rounds } = options
-  let outcome = `The reviewer approved your work after ${rounds} review round(s).`
-  if (!verdict.approved) {
-    outcome = `The review ended after ${rounds} round(s) without approval.`
-  }
-  return `${outcome} The reviewer's last comments:
-
-<review_feedback>
-${verdict.message}
-</review_feedback>
-
-The review is over. Do not make further changes. Summarize what you did against your original task.`
-}
-
 /**
  * Reads the verdict line from a reviewer reply. The last verdict line wins. A reply without one
  * counts as not approved, so a reviewer that ignores the format can never approve by accident.
