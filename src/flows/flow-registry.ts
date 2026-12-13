@@ -3,7 +3,6 @@ import type { Flow } from "./flow.types.ts"
 export interface FlowRegistry {
   register<T>(flow: Flow<T>): void
   get(id: string): Flow<unknown> | undefined
-  list(): Flow<unknown>[]
 }
 
 export function createFlowRegistry(): FlowRegistry {
@@ -18,9 +17,6 @@ export function createFlowRegistry(): FlowRegistry {
     },
     get(id) {
       return flows.get(id)
-    },
-    list() {
-      return [...flows.values()]
     },
   }
 }
