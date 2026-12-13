@@ -3,17 +3,12 @@ import type { Flow } from "../flows/index.ts"
 export interface SerfsConfigInput {
   maxConcurrentJobs: number
   flows: Flow[]
-  dashboard?: { enabled?: boolean; port?: number; host?: string }
 }
 
 export interface SerfsConfig {
   maxConcurrentJobs: number
   flows: Flow[]
-  dashboard: { enabled: boolean; port: number; host: string }
 }
-
-export const DEFAULT_DASHBOARD_PORT = 4000
-export const DEFAULT_DASHBOARD_HOST = "127.0.0.1"
 
 export function validateConfig(input: SerfsConfigInput): SerfsConfig {
   if (!Number.isInteger(input.maxConcurrentJobs) || input.maxConcurrentJobs < 1) {
@@ -33,10 +28,5 @@ export function validateConfig(input: SerfsConfigInput): SerfsConfig {
   return {
     maxConcurrentJobs: input.maxConcurrentJobs,
     flows: input.flows,
-    dashboard: {
-      enabled: input.dashboard?.enabled ?? true,
-      port: input.dashboard?.port ?? DEFAULT_DASHBOARD_PORT,
-      host: input.dashboard?.host ?? DEFAULT_DASHBOARD_HOST,
-    },
   }
 }

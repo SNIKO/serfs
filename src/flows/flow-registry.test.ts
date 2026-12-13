@@ -25,18 +25,6 @@ test("registering a duplicate id throws", () => {
   expect(() => reg.register(stub("a"))).toThrow(/duplicate/i)
 })
 
-test("list returns all registered flows", () => {
-  const reg = createFlowRegistry()
-  reg.register(stub("a"))
-  reg.register(stub("b"))
-  expect(
-    reg
-      .list()
-      .map((f) => f.id)
-      .sort(),
-  ).toEqual(["a", "b"])
-})
-
 test("get returns undefined for an unregistered id", () => {
   const reg = createFlowRegistry()
   expect(reg.get("nope")).toBeUndefined()

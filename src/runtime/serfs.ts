@@ -1,4 +1,3 @@
-import { type DashboardHandle, startDashboard } from "../dashboard/index.ts"
 import { createEventBus, type EventBus, type SerfsEvent } from "../events/index.ts"
 import { createFlowRegistry, type FlowRegistry, startFlowScheduler } from "../flows/index.ts"
 import { createJobQueue, type JobQueue, runJob } from "../jobs/index.ts"
@@ -24,7 +23,6 @@ export function createSerfs(input: CreateSerfsArgs): Serfs {
 
   let stopFlows: (() => void)[] = []
   let pumpStopped = false
-  let dashboard: DashboardHandle | undefined
   // Only the first start may recover: a later start would see this process's own running jobs.
   let recovery: Promise<void> | undefined
 
@@ -41,25 +39,12 @@ export function createSerfs(input: CreateSerfsArgs): Serfs {
         registry,
         isStopped: () => pumpStopped,
       })
-      if (config.dashboard.enabled) {
-        dashboard = startDashboard({
-          port: config.dashboard.port,
-          host: config.dashboard.host,
-          registry,
-          queue,
-          events,
-        })
-      }
     },
 
     async stop() {
       pumpStopped = true
       for (const fn of stopFlows) fn()
       stopFlows = []
-      if (dashboard) {
-        await dashboard.stop()
-        dashboard = undefined
-      }
     },
 
     on(type, listener) {

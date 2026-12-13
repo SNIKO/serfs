@@ -33,7 +33,6 @@ test("start/stop lifecycle: throws on bad config; processes one job end-to-end",
   const serfs = createSerfs({
     maxConcurrentJobs: 1,
     flows: [eagerFlow("J1")],
-    dashboard: { enabled: false },
   })
 
   const events: string[] = []
@@ -82,7 +81,6 @@ test("stopJob aborts the running job before the next step", async () => {
   const serfs = createSerfs({
     maxConcurrentJobs: 1,
     flows: [stopFlow],
-    dashboard: { enabled: false },
   })
   stopRef = (fId, jId) => serfs.stopJob(fId, jId)
 
